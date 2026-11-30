@@ -13,10 +13,14 @@ import {
   isOfficialCarrierPromotion,
   isShortenedOrApkUrl,
   mergeImageScanSignals,
+  normalizeDialablePhone,
   normalizePhone,
   stripDiacritics,
 } from './scamRules.ts';
-import { runBenchmarkEvaluation } from './benchmarkSuite.ts';
+import {
+  EXTENDED_VIETNAMESE_BENCHMARK_CASES,
+  runBenchmarkEvaluation,
+} from './benchmarkSuite.ts';
 import type { TrustedContact } from '../types/safeai.ts';
 
 test('stripDiacritics removes Vietnamese tones and converts đ', () => {
@@ -157,7 +161,7 @@ test('classifyChatAlertLevel assigns red, orange, and green levels accurately fo
     'orange'
   );
   assert.equal(
-    classifyChatAlertLevel('Cháu ơi sáng nay bác kiểm tra tin nhắn thế nào cho an toàn?', 'Cháu chào Cụ!'),
+    classifyChatAlertLevel('Cháu ơi sáng nay bác kiểm tra tin nhắn thế nào cho an toàn?', 'Cháu chào Ông/Bà!'),
     'green'
   );
 });
@@ -207,3 +211,70 @@ test('mergeImageScanSignals never duplicates impersonationWarning inside reply w
   assert.equal(occurrences, 1, 'impersonationWarning must appear exactly once in reply');
   assert.equal(merged.actionSteps.length, 1, 'duplicate actionSteps should be deduplicated');
 });
+
+test('evaluateRuleBasedMessage extracts Markdown-wrapped URLs and flags fake SIM-lock TTI/VNeID SMS as red', () => {
+  const sms =
+    '[TB] So thue bao 0912xxx890 se bi khoa 2 chieu sau 2 gio do chua chuan hoa TTI. Vui long truy cap [http://sim-chuanhoa-vneid.com](http://sim-chuanhoa-vneid.com) de cap nhat ngay, tranh bi thu hoi.';
+
+  const result = evaluateRuleBasedMessage(sms, '', []);
+  assert.equal(result.alertLevel, 'red');
+  assert.deepEqual(result.extractedEntities.urls, ['http://sim-chuanhoa-vneid.com']);
+  assert.equal(classifyChatAlertLevel(sms, result.reply), 'red');
+});
+
+test('evaluateRuleBasedMessage and mergeImageScanSignals flag app-download + 200K cash gift SMS with line-wrapped .link URL as red', () => {
+  const sms =
+    '+84 91 5953277\nTai ngay app nay de duoc tang ngay 200K, tim hieu uu dai noi bat cung ban be Truy cap tai day: https://\nebuzoz.365best.link';
+
+  const result = evaluateRuleBasedMessage(sms, '', []);
+  assert.equal(result.alertLevel, 'red');
+  assert.ok(result.extractedEntities.urls.includes('https://ebuzoz.365best.link'));
+  assert.ok(result.extractedEntities.phones.includes('0915953277'));
+  assert.equal(inspectUrlHeuristics('https://ebuzoz.365best.link').status, 'danger');
+  assert.equal(classifyChatAlertLevel(sms, result.reply), 'red');
+
+  const escalatedFromGreenAi = mergeImageScanSignals(
+    {
+      alertLevel: 'green',
+      scamType: 'Nội dung chưa thấy dấu hiệu lừa đảo',
+      confidence: 'medium',
+      summary: 'Nội dung trông hợp lý và chưa ghi nhận dấu hiệu thúc ép hoặc đòi thông tin nhạy cảm.',
+      visualEvidence: [],
+      extractedText: sms,
+      extractedEntities: { urls: [], phones: [], bankAccounts: [], qrPayload: '' },
+      actionSteps: [],
+      reply: '',
+    },
+    '',
+    []
+  );
+  assert.equal(escalatedFromGreenAi.alertLevel, 'red');
+});
+
+test('normalizeDialablePhone cleans invisible Unicode marks, spaces, punctuation, and +84/840 prefixes', () => {
+  assert.equal(normalizeDialablePhone('+84 912-345-678'), '0912345678');
+  assert.equal(normalizeDialablePhone('\u202a+84 0912 345 678\u202c'), '0912345678');
+  assert.equal(normalizeDialablePhone('84912345678'), '0912345678');
+  assert.equal(normalizeDialablePhone('0912.345.678'), '0912345678');
+  assert.equal(normalizeDialablePhone('113'), '113');
+  assert.equal(normalizeDialablePhone('\u200B\uFEFF   '), '');
+});
+
+test('20-case Risk & Safe Vietnamese SMS training suite achieves 100% accuracy across both rule evaluation and chat classifier', () => {
+  const report = runBenchmarkEvaluation(EXTENDED_VIETNAMESE_BENCHMARK_CASES);
+  assert.equal(report.total, 20);
+  assert.equal(report.recall, 100);
+  assert.equal(report.falsePositiveRate, 0);
+  assert.equal(report.accuracy, 100);
+
+  for (const c of EXTENDED_VIETNAMESE_BENCHMARK_CASES) {
+    const evalRes = evaluateRuleBasedMessage(c.text, '', []);
+    assert.equal(
+      classifyChatAlertLevel(c.text, evalRes.reply),
+      c.expectedLevel,
+      `Chat classifier mismatch for ${c.id} (${c.label})`
+    );
+  }
+});
+
+

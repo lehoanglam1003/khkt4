@@ -48,7 +48,7 @@ export function DeepfakeShieldCard() {
   async function handleInspect() {
     if (isInspecting) return;
     if (!selectedFile && !note.trim()) {
-      setInspectError('Cụ hãy chọn đoạn video/ghi âm hoặc mô tả ngắn dấu hiệu cuộc gọi video.');
+      setInspectError('Ông/Bà hãy chọn đoạn video/ghi âm hoặc mô tả ngắn dấu hiệu cuộc gọi video.');
       return;
     }
     setInspectError('');
@@ -58,7 +58,7 @@ export function DeepfakeShieldCard() {
       let mimeType = '';
       if (selectedFile) {
         if (selectedFile.size > 8 * 1024 * 1024) {
-          throw new Error('Tệp vượt quá 8 MB. Cụ hãy cắt đoạn ngắn hơn hoặc mô tả dấu hiệu bên dưới.');
+          throw new Error('Tệp vượt quá 8 MB. Ông/Bà hãy cắt đoạn ngắn hơn hoặc mô tả dấu hiệu bên dưới.');
         }
         mediaBase64 = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();

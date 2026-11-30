@@ -15,6 +15,7 @@ import {
   detectMentionedBanks,
   GOLDEN_HOUR_CHECKLIST,
 } from '../shared/recoveryGuide';
+import { normalizeDialablePhone } from '../shared/scamRules';
 import { VIETNAM_BANKS } from '../shared/vietqrParser';
 import type { ScanResult } from '../types/safeai';
 
@@ -64,7 +65,7 @@ export function RecoveryWizardModal({
   if (!isOpen) return null;
 
   const selectedBank = VIETNAM_BANKS.find((b) => b.bin === selectedBankBin) ?? VIETNAM_BANKS[0];
-  const validSos = sosNumbers.map((s) => s.trim()).filter(Boolean);
+  const validSos = sosNumbers.map((s) => normalizeDialablePhone(s)).filter((s) => s.length >= 3);
   const reportText = buildIncidentReportText(scan, victimNotes, amountLost);
 
   const toggleStep = (id: string) => {
@@ -145,7 +146,7 @@ export function RecoveryWizardModal({
           <div className="mt-3 grid gap-3 sm:grid-cols-12">
             <div className="sm:col-span-6">
               <label htmlFor="recovery-bank-select" className="block text-xs font-bold text-red-950">
-                Chọn ngân hàng Cụ đang sử dụng để khóa thẻ:
+                Chọn ngân hàng Ông/Bà đang sử dụng để khóa thẻ:
               </label>
               <select
                 id="recovery-bank-select"
@@ -224,7 +225,7 @@ export function RecoveryWizardModal({
             <h3 className="text-base font-bold">Biên bản tóm tắt trình báo Công an &amp; Ngân hàng</h3>
           </div>
           <p className="mt-1 text-sm text-slate-600">
-            SafeAI đã điền sẵn số tài khoản, link và dấu hiệu từ lượt quét vừa rồi để Cụ đưa cho con cháu hoặc Công an phường.
+            SafeAI đã điền sẵn số tài khoản, link và dấu hiệu từ lượt quét vừa rồi để Ông/Bà đưa cho con cháu hoặc Công an phường.
           </p>
 
           <div className="mt-3 grid gap-3 sm:grid-cols-2">

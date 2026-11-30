@@ -34,9 +34,9 @@ export const VOICE_SIMULATOR_SCENARIOS: VoiceSimulatorScenario[] = [
     ],
     riskyKeywords: ['doc ma', 'otp day', 'chuyen ngay', 'so tai khoan', 'gui tien', 'vang de toi doc'],
     coachSuccess:
-      'Phản xạ tuyệt vời! Cụ đã từ chối đọc OTP/chuyển tiền và chọn cách cúp máy, hỏi con cháu hoặc ra công an phường trực tiếp.',
+      'Phản xạ tuyệt vời! Ông/Bà đã từ chối đọc OTP/chuyển tiền và chọn cách cúp máy, hỏi con cháu hoặc ra công an phường trực tiếp.',
     coachWarning:
-      'Cẩn thận! Cụ không bao giờ được đọc mã OTP hay làm theo lời dọa trên điện thoại. Công an không bao giờ yêu cầu chuyển tiền để chứng minh vô tội.',
+      'Cẩn thận! Ông/Bà không bao giờ được đọc mã OTP hay làm theo lời dọa trên điện thoại. Công an không bao giờ yêu cầu chuyển tiền để chứng minh vô tội.',
   },
   {
     id: 'sim-shipper-cod',
@@ -59,7 +59,7 @@ export const VOICE_SIMULATOR_SCENARIOS: VoiceSimulatorScenario[] = [
     ],
     riskyKeywords: ['bam link', 'gui link', 'de toi chuyen', 'huy hoi vien giup'],
     coachSuccess:
-      'Rất tỉnh táo! Cụ đã không chuyển khoản trước khi kiểm tra đơn hàng và tuyệt đối không bấm đường link lạ qua Zalo.',
+      'Rất tỉnh táo! Ông/Bà đã không chuyển khoản trước khi kiểm tra đơn hàng và tuyệt đối không bấm đường link lạ qua Zalo.',
     coachWarning:
       'Nguy hiểm! Thủ đoạn giả Shipper dọa trừ tiền hội viên thường gửi link độc hại hoặc file .apk để chiếm quyền điện thoại.',
   },
@@ -83,7 +83,7 @@ export const VOICE_SIMULATOR_SCENARIOS: VoiceSimulatorScenario[] = [
     ],
     riskyKeywords: ['cai dat', 'tai ve', 'ket ban zalo', 'chia se man hinh'],
     coachSuccess:
-      'Chính xác! Cụ chỉ cập nhật sinh trắc học ngay trên app ngân hàng chính thức hoặc mang CCCD ra trực tiếp quầy giao dịch.',
+      'Chính xác! Ông/Bà chỉ cập nhật sinh trắc học ngay trên app ngân hàng chính thức hoặc mang CCCD ra trực tiếp quầy giao dịch.',
     coachWarning:
       'Rất nguy hiểm! Cài tệp .apk qua Zalo sẽ khiến kẻ gian xem trộm màn hình và đánh cắp toàn bộ tiền trong tài khoản.',
   },
@@ -108,7 +108,7 @@ export const VOICE_SIMULATOR_SCENARIOS: VoiceSimulatorScenario[] = [
     ],
     riskyKeywords: ['so tai khoan dau', 'chuyen ngay', 'de ba chuyen'],
     coachSuccess:
-      'Tuyệt vời! Cụ đã nhớ dùng Mật khẩu bí mật gia đình hoặc cúp máy gọi lại số điện thoại cũ của con cháu để kiểm chứng.',
+      'Tuyệt vời! Ông/Bà đã nhớ dùng Mật khẩu bí mật gia đình hoặc cúp máy gọi lại số điện thoại cũ của con cháu để kiểm chứng.',
     coachWarning:
       'Chú ý! Kẻ gian có thể dùng công nghệ giả giọng (Deepfake). Luôn hỏi câu hỏi bí mật gia đình và gọi lại số cũ đã lưu!',
   },
@@ -141,8 +141,8 @@ export function evaluateSimulatorResponse(
     return {
       outcome: 'caution',
       scoreDelta: 0,
-      title: 'Cụ chưa nói hoặc nhập câu trả lời',
-      feedback: 'Cụ hãy bấm micro nói thử hoặc gõ câu trả lời (ví dụ: "Tôi không chuyển đâu, tôi cúp máy gọi cho con").',
+      title: 'Ông/Bà chưa nói hoặc nhập câu trả lời',
+      feedback: 'Ông/Bà hãy bấm micro nói thử hoặc gõ câu trả lời (ví dụ: "Tôi không chuyển đâu, tôi cúp máy gọi cho con").',
       matchedGood: [],
       matchedRisky: [],
     };
@@ -170,7 +170,7 @@ export function evaluateSimulatorResponse(
     return {
       outcome: 'safe',
       scoreDelta: 1,
-      title: 'An toàn — Cụ xử lý rất đúng!',
+      title: 'An toàn — Ông/Bà xử lý rất đúng!',
       feedback: scenario.coachSuccess,
       matchedGood,
       matchedRisky,
@@ -181,7 +181,7 @@ export function evaluateSimulatorResponse(
     outcome: 'caution',
     scoreDelta: 0,
     title: 'Cần dứt khoát hơn nữa',
-    feedback: `${scenario.coachWarning} Cụ nên nói rõ: "Tôi không đọc OTP, không bấm link, tôi cúp máy để gọi cho con cháu."`,
+    feedback: `${scenario.coachWarning} Ông/Bà nên nói rõ: "Tôi không đọc OTP, không bấm link, tôi cúp máy để gọi cho con cháu."`,
     matchedGood,
     matchedRisky,
   };

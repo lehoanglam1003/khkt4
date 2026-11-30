@@ -194,7 +194,7 @@ export function FamilyGuardianSync({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm text-slate-600">
               {role === 'parent'
-                ? 'Mỗi khi Cụ gặp Cảnh báo Đỏ, máy Con/Cháu sẽ nhận tín hiệu ngay.'
+                ? 'Mỗi khi Ông/Bà gặp Cảnh báo Đỏ, máy Con/Cháu sẽ nhận tín hiệu ngay.'
                 : 'Đang canh giữ theo thời gian thực cho máy Bố/Mẹ.'}
             </span>
             <button

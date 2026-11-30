@@ -47,18 +47,18 @@ export function describeMicFailure(err: unknown): string {
   }
   const name = err instanceof DOMException ? err.name : '';
   if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-    return 'Micro đang bị chặn quyền truy cập. Cụ hãy bấm biểu tượng ổ khóa trên thanh địa chỉ trình duyệt và chọn "Cho phép Micro", hoặc mở trang ở tab trình duyệt riêng.';
+    return 'Micro đang bị chặn quyền truy cập. Ông/Bà hãy bấm biểu tượng ổ khóa trên thanh địa chỉ trình duyệt và chọn "Cho phép Micro", hoặc mở trang ở tab trình duyệt riêng.';
   }
   if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-    return 'Không tìm thấy micro trên thiết bị này. Cụ có thể gắn tai nghe có mic hoặc gõ chữ trực tiếp.';
+    return 'Không tìm thấy micro trên thiết bị này. Ông/Bà có thể gắn tai nghe có mic hoặc gõ chữ trực tiếp.';
   }
   if (name === 'NotReadableError' || name === 'TrackStartError') {
-    return 'Micro đang được ứng dụng khác sử dụng. Cụ hãy đóng bớt cuộc gọi hoặc tab khác rồi thử lại.';
+    return 'Micro đang được ứng dụng khác sử dụng. Ông/Bà hãy đóng bớt cuộc gọi hoặc tab khác rồi thử lại.';
   }
   if (err instanceof Error && err.message) {
     return err.message;
   }
-  return 'Chưa bật được micro lúc này. Cụ hãy kiểm tra quyền micro của trình duyệt.';
+  return 'Chưa bật được micro lúc này. Ông/Bà hãy kiểm tra quyền micro của trình duyệt.';
 }
 
 export function useVietnameseSpeech(onFinalTranscript: (text: string) => void) {
@@ -138,13 +138,13 @@ export function useVietnameseSpeech(onFinalTranscript: (text: string) => void) {
           const data = await res.json();
           if (!res.ok) {
             throw new Error(
-              data.error || 'Chưa chép lời được. Cụ hãy dùng Chrome/Edge để nhận giọng nói trực tiếp.'
+              data.error || 'Chưa chép lời được. Ông/Bà hãy dùng Chrome/Edge để nhận giọng nói trực tiếp.'
             );
           }
           if (data.transcript) {
             onTranscriptRef.current(String(data.transcript).trim());
           } else {
-            setMicError('Chưa nghe rõ lời nói. Cụ hãy nói gần micro hơn một chút nhé.');
+            setMicError('Chưa nghe rõ lời nói. Ông/Bà hãy nói gần micro hơn một chút nhé.');
           }
         } catch (err) {
           setMicError(err instanceof Error ? err.message : 'Lỗi chép lời từ ghi âm.');

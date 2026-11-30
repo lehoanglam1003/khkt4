@@ -93,7 +93,7 @@ export function VoiceScamSimulator({ onSpeakText }: VoiceScamSimulatorProps) {
 
       <div className="mt-3 space-y-2.5">
         <label htmlFor="sim-reply-input" className="block text-sm font-bold text-slate-800">
-          Cụ sẽ trả lời người gọi này thế nào? (Bấm micro để nói hoặc gõ vào ô dưới)
+          Ông/Bà sẽ trả lời người gọi này thế nào? (Bấm micro để nói hoặc gõ vào ô dưới)
         </label>
         <textarea
           id="sim-reply-input"
@@ -106,7 +106,7 @@ export function VoiceScamSimulator({ onSpeakText }: VoiceScamSimulatorProps) {
 
         {(isListening || interimTranscript) && (
           <p className="text-sm font-medium text-blue-800" role="status">
-            Đang nghe: {interimTranscript || 'Cụ hãy nói câu trả lời...'}
+            Đang nghe: {interimTranscript || 'Ông/Bà hãy nói câu trả lời...'}
           </p>
         )}
         {micError && (

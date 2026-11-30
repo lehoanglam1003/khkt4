@@ -279,7 +279,7 @@ export function DiaryAndTrainingPanel({
                       </div>
                       <div>
                         <label htmlFor={`note-${entry.id}`} className="block text-xs font-semibold text-slate-600">
-                          Ghi chú của Cụ / gia đình
+                          Ghi chú của Ông/Bà / gia đình
                         </label>
                         <input
                           id={`note-${entry.id}`}
@@ -322,7 +322,7 @@ export function DiaryAndTrainingPanel({
           </div>
           <p className="mt-1 text-base text-slate-600">
             {prioritizedCategory
-              ? `Đang ưu tiên nhóm "${CATEGORY_LABELS[prioritizedCategory]}" dựa theo các lượt kiểm tra gần đây của Cụ.`
+              ? `Đang ưu tiên nhóm "${CATEGORY_LABELS[prioritizedCategory]}" dựa theo các lượt kiểm tra gần đây của Ông/Bà.`
               : 'Luyện phản xạ an toàn qua các tình huống thực tế hay gặp tại Việt Nam.'}
           </p>
 
@@ -375,7 +375,7 @@ export function DiaryAndTrainingPanel({
                 Hoàn thành bài luyện tập ({sessionCorrect}/{orderedScenarios.length} câu đúng)
               </p>
               <p className="mt-2 text-base text-emerald-900">
-                Cụ hãy nhớ nguyên tắc vàng: Không đọc OTP · Không bấm link lạ · Luôn gọi lại số người thân hoặc ngân hàng đã lưu sẵn.
+                Ông/Bà hãy nhớ nguyên tắc vàng: Không đọc OTP · Không bấm link lạ · Luôn gọi lại số người thân hoặc ngân hàng đã lưu sẵn.
               </p>
               <button
                 type="button"

@@ -67,6 +67,29 @@ export function normalizePhone(value: string): string {
   return digits;
 }
 
+export function normalizeDialablePhone(value: string): string {
+  const cleaned = (value || '')
+    .replace(/[\u200B-\u200F\u202A-\u202E\uFEFF\s().-]/g, '')
+    .replace(/[^\d+]/g, '');
+  if (!cleaned) return '';
+
+  const digits = cleaned.replace(/\D/g, '');
+  if (!digits) return '';
+
+  // Handle +840xxxxxxxxx or 840xxxxxxxxx (extra leading 0 after country code)
+  if (digits.startsWith('840') && digits.length >= 12) {
+    return '0' + digits.slice(3);
+  }
+  // Handle +84xxxxxxxxx or 84xxxxxxxxx (standard VN 9-10 digits after 84)
+  if (digits.startsWith('84') && digits.length >= 11) {
+    return '0' + digits.slice(2);
+  }
+  if (cleaned.startsWith('+') && !cleaned.startsWith('+84')) {
+    return `+${digits}`;
+  }
+  return digits;
+}
+
 export function normalizeLookupUrl(raw: string): { valid: boolean; normalized: string; hostname: string } {
   const trimmed = (raw || '').trim().replace(/[.,;:!?)\]}]+$/, '');
   if (!trimmed) return { valid: false, normalized: '', hostname: '' };
@@ -85,16 +108,36 @@ export function normalizeLookupUrl(raw: string): { valid: boolean; normalized: s
 
 export function extractEntitiesFromText(text: string, qrPayload = ''): ExtractedEntities {
   const raw = `${text || ''}\n${qrPayload || ''}`;
-  const urlMatches = raw.match(/https?:\/\/[^\s<>"']+/gi) ?? [];
-  const urls = Array.from(
-    new Set(
-      urlMatches
-        .map((u) => u.replace(/[.,;:!?)\]}]+$/, ''))
-        .filter((u) => u.length >= 10)
-    )
-  ).slice(0, 8);
+  const joinedRaw = raw.replace(/(https?:\/\/)\s+([a-z0-9.-]+\.[a-z]{2,})/gi, '$1$2');
 
-  const phoneMatches = raw.match(/(?:^|[\s:(])((?:\+?84|0)[235789](?:[\s.-]?\d){7,9})\b/g) ?? [];
+  const explicitUrlMatches = joinedRaw.match(/https?:\/\/[^\s<>"'\]()]+/gi) ?? [];
+  const bareDomainMatches = Array.from(
+    joinedRaw.matchAll(
+      /(?:^|[\s:(>\[])((?:[a-z0-9-]+\.)+(?:com(?:\.vn)?|net(?:\.vn)?|org(?:\.vn)?|edu\.vn|gov\.vn|vn|xyz|top|click|vip|loan|club|shop|icu|cc|tk|link|site|online|live|buzz|work|win|bet|fun|cfd|sbs|pro|info|store|space|cloud|app|io|me|ly)(?:\/[^\s<>"'\]()]*)?)/gi
+    )
+  ).map((m) => m[1]);
+
+  const normalizedExplicit = explicitUrlMatches
+    .map((u) => u.replace(/[.,;:!?)\]}]+$/, ''))
+    .filter((u) => u.length >= 10);
+
+  const combinedUrls = [...normalizedExplicit];
+  for (const bare of bareDomainMatches) {
+    const cleanBare = bare.replace(/[.,;:!?)\]}]+$/, '');
+    if (cleanBare.length < 4) continue;
+    const bareLower = cleanBare.toLowerCase();
+    const alreadyCovered = combinedUrls.some((existing) =>
+      existing.toLowerCase().includes(bareLower)
+    );
+    if (!alreadyCovered) {
+      combinedUrls.push(`https://${cleanBare}`);
+    }
+  }
+
+  const urls = Array.from(new Set(combinedUrls)).slice(0, 8);
+
+  const phoneMatches =
+    raw.match(/(?:^|[\s:(])((?:\+?84[\s.-]?|0)[235789](?:[\s.-]?\d){7,9})\b/g) ?? [];
   const phones = Array.from(
     new Set(phoneMatches.map(normalizePhone).filter((p) => p.length >= 9 && p.length <= 11))
   ).slice(0, 8);
@@ -115,7 +158,7 @@ export function extractEntitiesFromText(text: string, qrPayload = ''): Extracted
 
 export function isOfficialCarrierPromotion(message: string): boolean {
   const normalized = stripDiacritics(message);
-  const urls = (message || '').match(/https?:\/\/[^\s<>"']+/gi) ?? [];
+  const urls = (message || '').match(/https?:\/\/[^\s<>"'\]()]+/gi) ?? [];
   if (urls.length === 0) return false;
   if (!normalized.includes('vinaphone') && !normalized.includes('vnpt')) return false;
   if (!['khuyen mai', 'chuong trinh', 'tham gia'].some((kw) => normalized.includes(kw))) {
@@ -171,10 +214,10 @@ export function detectImpersonation(message: string, contacts: TrustedContact[])
 
   if (matchedBlocked.length > 0) {
     const names = matchedBlocked.map((c) => c.label).join(', ');
-    warning = `Nội dung trùng với mục trong DANH SÁCH ĐEN của Cụ (${names}). Tuyệt đối không làm theo, không chuyển tiền và không cung cấp mã xác thực.`;
+    warning = `Nội dung trùng với mục trong DANH SÁCH ĐEN của Ông/Bà (${names}). Tuyệt đối không làm theo, không chuyển tiền và không cung cấp mã xác thực.`;
   } else if (impersonationTerms.length > 0 && matchedTrusted.length === 0) {
     warning =
-      'Nội dung nhắc tới đơn vị/cơ quan uy tín hoặc giao dịch nhạy cảm nhưng KHÔNG khớp danh bạ đáng tin của Cụ. Hãy tự gọi lại bằng số chính thức đã lưu.';
+      'Nội dung nhắc tới đơn vị/cơ quan uy tín hoặc giao dịch nhạy cảm nhưng KHÔNG khớp danh bạ đáng tin của Ông/Bà. Hãy tự gọi lại bằng số chính thức đã lưu.';
   }
 
   return { matchedTrusted, matchedBlocked, impersonationTerms, warning };
@@ -343,15 +386,27 @@ export function detectLiveCallRisk(transcript: string): {
   matchedTriggers: string[];
   alertHeadline: string;
 } {
+  if (isSelfProtectiveOtpOrAuthNotice(transcript)) {
+    return {
+      level: 'green',
+      matchedTriggers: [],
+      alertHeadline: 'Thông báo mã xác thực có cảnh báo không chia sẻ cho người khác.',
+    };
+  }
   const normalized = stripDiacritics(transcript);
   const emergencyCheck = detectEmergencyTransferScam(transcript);
+  const policeCheck = detectPoliceOrLegalThreatScam(transcript);
   const criticalTriggers: [string, string][] = [
     ['cong an', 'Xưng danh Công an / cơ quan điều tra'],
+    ['cuc csdt', 'Xưng danh Cục CSĐT / cơ quan công an'],
+    ['csdt', 'Xưng danh cơ quan CSĐT'],
     ['vien kiem sat', 'Xưng danh Viện kiểm sát'],
     ['toa an', 'Xưng danh Tòa án / lệnh bắt'],
     ['ra toa', 'Đe dọa hầu tòa / lệnh triệu tập'],
     ['trieu tap', 'Dọa có giấy triệu tập'],
     ['lenh bat', 'Đe dọa có lệnh bắt giữ'],
+    ['ma tuy', 'Hù dọa liên quan vụ án ma túy'],
+    ['khai bao tai san', 'Ép khai báo tài sản'],
     ['otp', 'Yêu cầu đọc mã OTP'],
     ['ma xac thuc', 'Yêu cầu đọc mã xác thực'],
     ['chuyen tien', 'Thúc giục chuyển tiền'],
@@ -379,7 +434,8 @@ export function detectLiveCallRisk(transcript: string): {
     matched.length >= 2 ||
     normalized.includes('otp') ||
     normalized.includes('tai khoan an toan') ||
-    emergencyCheck.triggered
+    emergencyCheck.triggered ||
+    policeCheck.triggered
   ) {
     return {
       level: 'red',
@@ -406,6 +462,13 @@ export function classifyChatAlertLevel(
   replyText: string,
   scanContext = ''
 ): AlertLevel {
+  if (
+    !scanContext &&
+    (isSelfProtectiveOtpOrAuthNotice(userMessage) || isLegitimateServiceNotice(userMessage).matched)
+  ) {
+    return 'green';
+  }
+
   const callRisk = detectLiveCallRisk(userMessage);
   if (callRisk.level === 'red') return 'red';
 
@@ -495,14 +558,65 @@ export function inspectUrlHeuristics(rawUrl: string): {
     riskPoints += 3;
     reasons.push('Tên miền chứa ký tự mã hóa quốc tế (Punycode) dễ dùng để giả mạo chữ cái.');
   }
-  const suspiciousTlds = ['.xyz', '.top', '.click', '.vip', '.loan', '.club', '.shop', '.icu', '.cc', '.tk'];
-  if (suspiciousTlds.some((tld) => host.endsWith(tld))) {
+  const suspiciousTlds = [
+    '.xyz',
+    '.top',
+    '.click',
+    '.vip',
+    '.loan',
+    '.club',
+    '.shop',
+    '.icu',
+    '.cc',
+    '.tk',
+    '.link',
+    '.site',
+    '.online',
+    '.live',
+    '.buzz',
+    '.work',
+    '.win',
+    '.bet',
+    '.fun',
+    '.cfd',
+    '.sbs',
+    '.store',
+    '.space',
+    '.cloud',
+  ];
+  const hasSuspiciousTld = suspiciousTlds.some((tld) => host.endsWith(tld));
+  if (hasSuspiciousTld) {
     riskPoints += 2;
-    reasons.push('Đuôi tên miền thường bị lợi dụng cho trang giả mạo hoặc khuyến mãi ảo.');
+    reasons.push('Đuôi tên miền thường bị lợi dụng cho trang giả mạo, cài app độc hại hoặc khuyến mãi ảo.');
   }
   if ((host.match(/-/g) ?? []).length >= 2) {
     riskPoints += 1;
     reasons.push('Tên miền có nhiều dấu gạch ngang ghép từ dễ gây nhầm lẫn.');
+  }
+
+  const hostLabels = host.split('.').filter(Boolean);
+  const hasNonWwwSubdomain =
+    hostLabels.length >= 3 &&
+    hostLabels[0] !== 'www' &&
+    !host.endsWith('.com.vn') &&
+    !host.endsWith('.net.vn') &&
+    !host.endsWith('.org.vn') &&
+    !host.endsWith('.edu.vn') &&
+    !host.endsWith('.gov.vn');
+  const promoOrAppBaitTokens = ['365', 'best', 'bet', 'vip', 'win', '88', '68', 'tang', 'uudai', 'nhanqua', 'gift', 'bonus', 'taiapp', 'apk'];
+  const hasBaitPattern =
+    /\d/.test(host) || promoOrAppBaitTokens.some((tok) => host.replace(/[-.]/g, '').includes(tok));
+
+  if (hasSuspiciousTld && (hasNonWwwSubdomain || hasBaitPattern)) {
+    riskPoints += 1;
+    reasons.push('Tên miền phụ hoặc cấu trúc gắn số/từ khóa dụ tải app lạ trên đuôi tên miền rủi ro cao.');
+  }
+
+  if (host === 'zalo.me' || host === 't.me' || host.endsWith('.t.me')) {
+    riskPoints += 1;
+    reasons.push(
+      'Đường link dẫn vào nhóm chat Zalo/Telegram ngoài luồng — kẻ gian thường dùng để dụ làm nhiệm vụ hoặc lôi kéo đầu tư.'
+    );
   }
 
   const isOfficialBankOrGov = OFFICIAL_BANK_DOMAINS.some(
@@ -522,7 +636,23 @@ export function inspectUrlHeuristics(rawUrl: string): {
     };
   }
 
-  const lookalikeKeywords = ['vietcombank', 'techcombank', 'bidv', 'agribank', 'mb-bank', 'mbbank', 'vneid', 'dichvucong', 'bocongan', 'evn', 'zalopay', 'momo'];
+  const lookalikeKeywords = [
+    'vietcombank',
+    'vcb-digibank',
+    'vcbdigibank',
+    'techcombank',
+    'bidv',
+    'agribank',
+    'mb-bank',
+    'mbbank',
+    'vneid',
+    'dichvucong',
+    'bocongan',
+    'evn',
+    'zalopay',
+    'momo',
+    'shoopee',
+  ];
   const hostCompact = host.replace(/[-.]/g, '');
   if (lookalikeKeywords.some((kw) => hostCompact.includes(kw.replace(/-/g, '')))) {
     riskPoints += 3;
@@ -540,8 +670,420 @@ export function inspectUrlHeuristics(rawUrl: string): {
     normalizedUrl: parsed.normalized,
     hostname: host,
     status: 'unverified',
-    reasons: ['Chưa có dấu hiệu giả mạo rõ rệt về cấu trúc tên miền, nhưng Cụ vẫn nên tự mở ứng dụng chính thức để kiểm tra.'],
+    reasons: ['Chưa có dấu hiệu giả mạo rõ rệt về cấu trúc tên miền, nhưng Ông/Bà vẫn nên tự mở ứng dụng chính thức để kiểm tra.'],
   };
+}
+
+export function isSelfProtectiveOtpOrAuthNotice(text: string): boolean {
+  const normalized = stripDiacritics(text);
+  const entities = extractEntitiesFromText(text, '');
+  if (entities.urls.length > 0 || entities.phones.length > 0) return false;
+  if (/\b(?:stk|so tai khoan|chuyen vao|gui ve stk|vao tai khoan)\b/.test(normalized)) return false;
+
+  const dangerousCues = [
+    'trung thuong',
+    'da trung',
+    'nhan thuong',
+    'khoa tai khoan',
+    'khoa 2 chieu',
+    'bi tru',
+    'huy giao dich',
+    'lenh bat',
+    'trieu tap',
+    'ma tuy',
+    'phi giai ngan',
+    'phi hai quan',
+    'phi lam ho so',
+    'tuyen ctv',
+    'chot don',
+    'loi nhuan',
+    'keo von',
+    'tai app',
+    'tai ngay app',
+    'cai ung dung',
+    'vneid',
+    'cap cuu',
+    'mo gap',
+  ];
+  if (dangerousCues.some((kw) => normalized.includes(kw))) return false;
+
+  const hasOtpOrAuthCode =
+    /(?:ma otp|ma xac nhan|ma xac thuc)[^.\n]{0,60}\b\d{4,8}\b/.test(normalized);
+  const hasAntiShareWarning =
+    normalized.includes('khong chia se') ||
+    normalized.includes('khong cung cap') ||
+    normalized.includes('tuyet doi khong');
+  return hasOtpOrAuthCode && hasAntiShareWarning;
+}
+
+export function isLegitimateServiceNotice(text: string): {
+  matched: boolean;
+  scamType: string;
+  summary: string;
+  actionSteps: string[];
+} {
+  const normalized = stripDiacritics(text);
+  const entities = extractEntitiesFromText(text, '');
+  if (entities.urls.length > 0 || entities.phones.length > 0) {
+    return { matched: false, scamType: '', summary: '', actionSteps: [] };
+  }
+
+  const blockedCues = [
+    'otp',
+    'mat khau',
+    'ma xac thuc',
+    'stk',
+    'so tai khoan',
+    'chuyen vao',
+    'gui phi',
+    'dong phi',
+    'nap them',
+    'phi giai ngan',
+    'phi hai quan',
+    'phi lam ho so',
+    'khoa 2 chieu',
+    'khoa tai khoan',
+    'bi tru',
+    'huy giao dich',
+    'trung thuong',
+    'da trung',
+    'lenh bat',
+    'trieu tap',
+    'ra toa',
+    'ma tuy',
+    'khai bao tai san',
+    'tai app',
+    'cai ung dung',
+    'vneid',
+    'tuyen ctv',
+    'chot don',
+    'keo von',
+    'cam ket loi nhuan',
+    'cap cuu',
+    'mo gap',
+  ];
+  if (blockedCues.some((kw) => normalized.includes(kw))) {
+    return { matched: false, scamType: '', summary: '', actionSteps: [] };
+  }
+
+  if (
+    /(?:so du tk|bien dong so du|so du tai khoan|\btk\s+\d)/.test(normalized) &&
+    /[+-]\s*\d[\d.,]*\s*(?:vnd|d\b)/.test(normalized)
+  ) {
+    return {
+      matched: true,
+      scamType: 'Thông báo biến động số dư tài khoản',
+      summary:
+        'Đây là tin nhắn báo biến động số dư thông thường, không có đường link lạ hay yêu cầu chuyển tiền, đọc OTP.',
+      actionSteps: [
+        'Mở trực tiếp ứng dụng ngân hàng của Ông/Bà để đối chiếu số dư thực tế nếu cần.',
+        'Không chuyển trả lại nếu có người lạ bất ngờ nhắn đòi tiền "chuyển nhầm".',
+      ],
+    };
+  }
+
+  if (
+    (normalized.includes('evn') ||
+      normalized.includes('tien dien') ||
+      normalized.includes('tiendien') ||
+      normalized.includes('tien nuoc')) &&
+    (normalized.includes('ung dung ngan hang') ||
+      normalized.includes('vi dien tu') ||
+      normalized.includes('ma kh'))
+  ) {
+    return {
+      matched: true,
+      scamType: 'Thông báo cước Điện lực / Dịch vụ công ích',
+      summary:
+        'Thông báo nhắc thanh toán cước qua ứng dụng Ngân hàng hoặc Ví điện tử chính thức, không kèm link lạ, số cá nhân hay lời dọa cắt điện tức thì.',
+      actionSteps: [
+        'Tự mở ứng dụng ngân hàng hoặc ví điện tử quen dùng để kiểm tra mã khách hàng và thanh toán.',
+        'Tuyệt đối không gọi lại số lạ hoặc cung cấp mã OTP nếu có người gọi đòi đóng gấp.',
+      ],
+    };
+  }
+
+  if (
+    (normalized.includes('nhac lich kham') ||
+      normalized.includes('lich kham') ||
+      normalized.includes('lich tai kham')) &&
+    (normalized.includes('benh vien') ||
+      normalized.includes('bv ') ||
+      normalized.includes('chuyen khoa') ||
+      normalized.includes('phong kham'))
+  ) {
+    return {
+      matched: true,
+      scamType: 'Thông báo nhắc lịch khám bệnh',
+      summary:
+        'Tin nhắn nhắc lịch khám trực tiếp tại bệnh viện (mang theo BHYT/CCCD khi đi khám), không yêu cầu chuyển tiền hay bấm đường link.',
+      actionSteps: [
+        'Kiểm tra lại giấy hẹn hoặc liên hệ tổng đài bệnh viện nếu cần đổi lịch.',
+        'Chỉ xuất trình CCCD/BHYT trực tiếp tại quầy tiếp đón của bệnh viện.',
+      ],
+    };
+  }
+
+  if (
+    (normalized.includes('viettel') ||
+      normalized.includes('vinaphone') ||
+      normalized.includes('mobifone')) &&
+    (normalized.includes('dang ky thanh cong goi cuoc') ||
+      /\bsoan\s+[a-z0-9]+\s+gui\s+\d{3,4}\b/.test(normalized))
+  ) {
+    return {
+      matched: true,
+      scamType: 'Thông báo gói cước nhà mạng hợp lệ',
+      summary:
+        'Thông báo xác nhận gói cước kèm đầu số tra cứu chính thức của nhà mạng, không chứa đường link lạ hay đòi thông tin cá nhân.',
+      actionSteps: [
+        'Kiểm tra gói cước trực tiếp qua ứng dụng chính thức của nhà mạng (My Viettel / My VNPT / My MobiFone).',
+      ],
+    };
+  }
+
+  if (
+    normalized.includes('kinh chuc') &&
+    (normalized.includes('sinh nhat') ||
+      normalized.includes('nam moi') ||
+      normalized.includes('dong hanh'))
+  ) {
+    return {
+      matched: true,
+      scamType: 'Tin nhắn chúc mừng / tri ân khách hàng',
+      summary:
+        'Tin nhắn chúc mừng sinh nhật hoặc tri ân thông thường, không có đường link, số tài khoản hay yêu cầu thao tác gì.',
+      actionSteps: ['Tin nhắn an toàn, Ông/Bà không cần thao tác hoặc phản hồi gì thêm.'],
+    };
+  }
+
+  return { matched: false, scamType: '', summary: '', actionSteps: [] };
+}
+
+export function detectPoliceOrLegalThreatScam(text: string): { triggered: boolean; evidence: string } {
+  const normalized = stripDiacritics(text);
+  const authorityCues = [
+    'cuc csdt',
+    'csdt',
+    'cong an',
+    'canh sat',
+    'vien kiem sat',
+    'toa an',
+    'bo cong an',
+    'can bo ',
+  ];
+  const threatOrTrapCues = [
+    'ma tuy',
+    'rua tien',
+    'xuyen quoc gia',
+    'du an ma tuy',
+    'khai bao tai san',
+    'co mat tai',
+    'cttt',
+    'trieu tap',
+    'giay trieu tap',
+    'lenh bat',
+    'ra toa',
+    'tai khoan an toan',
+    'chung minh vo toi',
+    'qua zalo',
+    'lien quan den du an',
+    'lien quan den vu an',
+  ];
+  const authMatches = authorityCues.filter((kw) => normalized.includes(kw));
+  const trapMatches = threatOrTrapCues.filter((kw) => normalized.includes(kw));
+
+  if ((authMatches.length >= 1 && trapMatches.length >= 1) || trapMatches.length >= 2) {
+    return {
+      triggered: true,
+      evidence:
+        'Mạo danh cơ quan Công an/CSĐT/Tòa án hù dọa liên quan án ma túy, lừa đảo hoặc yêu cầu liên hệ qua Zalo để khai báo tài sản.',
+    };
+  }
+  return { triggered: false, evidence: '' };
+}
+
+export function detectTaskRecruitmentScam(text: string): { triggered: boolean; evidence: string } {
+  const normalized = stripDiacritics(text);
+  const roleLures = [
+    'tuyen ctv',
+    'cong tac vien',
+    'lam viec tai nha',
+    'viec nhe luong cao',
+    'chot don',
+    'lam nhiem vu',
+    'tang tuong tac',
+  ];
+  const financialOrContactTraps = [
+    'thanh toan qua stk',
+    'qua stk',
+    'ung tien',
+    'luong theo ngay',
+    'nhan luong theo ngay',
+    'chiet khau',
+    'hoa hong',
+    'zalo.me/',
+    't.me/',
+    'shoopee',
+  ];
+  const hasDailyWageRange = /\b\d+\s*k\s*[-–]\s*\d+\s*k\b/.test(normalized);
+  const hasRole = roleLures.some((kw) => normalized.includes(kw));
+  const hasTrap =
+    financialOrContactTraps.some((kw) => normalized.includes(kw)) || hasDailyWageRange;
+
+  if ((hasRole && hasTrap) || (normalized.includes('chot don') && normalized.includes('stk'))) {
+    return {
+      triggered: true,
+      evidence:
+        'Dụ tuyển cộng tác viên làm việc tại nhà, chốt đơn thanh toán qua STK hoặc mời vào nhóm Zalo/Telegram nhận lương theo ngày — thủ đoạn lừa đảo nạp tiền làm nhiệm vụ.',
+    };
+  }
+  return { triggered: false, evidence: '' };
+}
+
+export function detectAdvanceFeeScam(text: string): { triggered: boolean; evidence: string } {
+  const normalized = stripDiacritics(text);
+  const prizeOrParcelLures = [
+    'trung thuong',
+    'da trung',
+    'trung giai',
+    'xe may sh',
+    'tri an khach hang',
+    'kien hang',
+    'thung hang',
+    'cua khau',
+    'tien mat',
+    'usd',
+  ];
+  const feeDemands = [
+    'phi lam ho so',
+    'phi nhan thuong',
+    'phi hai quan',
+    'phi giai ngan',
+    'phi mo khoa',
+    'dong phi',
+    'gui phi',
+    'giai toa hang',
+    've stk',
+    'vao stk',
+  ];
+  const hasLure = prizeOrParcelLures.some((kw) => normalized.includes(kw));
+  const hasFee = feeDemands.some((kw) => normalized.includes(kw));
+
+  if (
+    (hasLure && hasFee) ||
+    ((normalized.includes('phi hai quan') || normalized.includes('phi lam ho so')) &&
+      normalized.includes('stk'))
+  ) {
+    return {
+      triggered: true,
+      evidence:
+        'Thông báo trúng thưởng hoặc gửi kiện hàng/tiền mặt từ nước ngoài rồi đòi đóng phí làm hồ sơ / phí hải quan vào STK — bẫy lừa chiếm đoạt tiền cọc.',
+    };
+  }
+  return { triggered: false, evidence: '' };
+}
+
+export function detectInvestmentScam(text: string): { triggered: boolean; evidence: string } {
+  const normalized = stripDiacritics(text);
+  const investmentSignals = [
+    'keo von',
+    'chung khoan quoc te',
+    'san chung khoan',
+    'san quoc te',
+    'cam ket loi nhuan',
+    'bao loi',
+    'bao lo',
+    'chuyen gia ai',
+    'chuyen gia tai chinh',
+    'nhap von',
+    'rut ve',
+  ];
+  const matchedSignals = investmentSignals.filter((kw) => normalized.includes(kw));
+  const hasHighDailyReturn = /\b\d+\s*%\s*\/\s*(?:ngay|tuan)\b/.test(normalized);
+  const hasTelegramOrZalo = normalized.includes('t.me/') || normalized.includes('zalo.me/');
+
+  if (
+    matchedSignals.length >= 2 ||
+    (matchedSignals.length >= 1 && (hasHighDailyReturn || hasTelegramOrZalo))
+  ) {
+    return {
+      triggered: true,
+      evidence:
+        'Hứa hẹn chuyên gia kéo vốn chứng khoán quốc tế, cam kết lợi nhuận cao bất thường và dẫn vào nhóm Telegram/Zalo — chiêu trò lừa đảo đầu tư tài chính.',
+    };
+  }
+  return { triggered: false, evidence: '' };
+}
+
+export function detectFakeBankDebitScam(text: string): { triggered: boolean; evidence: string } {
+  const normalized = stripDiacritics(text);
+  const entities = extractEntitiesFromText(text, '');
+  const hasNonOfficialUrl = entities.urls.some((u) => {
+    const check = inspectUrlHeuristics(u);
+    return check.valid && check.status !== 'safe_signal';
+  });
+  if (
+    normalized.includes('bi tru') &&
+    (normalized.includes('huy giao dich') ||
+      normalized.includes('giao dich tai nuoc ngoai') ||
+      normalized.includes('hoan tien')) &&
+    hasNonOfficialUrl
+  ) {
+    return {
+      triggered: true,
+      evidence:
+        'Giả danh ngân hàng báo tài khoản vừa bị trừ tiền và dẫn đường link lạ để "hủy giao dịch" nhằm đánh cắp mật khẩu và mã OTP.',
+    };
+  }
+  return { triggered: false, evidence: '' };
+}
+
+export function detectAppRewardScam(text: string): { triggered: boolean; evidence: string } {
+  if (isOfficialCarrierPromotion(text)) {
+    return { triggered: false, evidence: '' };
+  }
+  const normalized = stripDiacritics(text);
+  const appLures = [
+    'tai ngay app',
+    'tai app',
+    'tai ung dung',
+    'cai app',
+    'cai ngay app',
+    'cai dat app',
+    'cai dat ung dung',
+  ];
+  const rewardLures = [
+    'tang ngay',
+    'nhan ngay',
+    'nhan tien',
+    'tang tien',
+    'uu dai',
+    'qua tang',
+    'li xi',
+    'hoa hong',
+    'lam nhiem vu',
+    'cong tac vien',
+    'viec nhe luong cao',
+  ];
+  const hasAppLure = appLures.some((kw) => normalized.includes(kw));
+  const hasRewardLure =
+    rewardLures.some((kw) => normalized.includes(kw)) ||
+    /\b\d+\s*(?:k|nghin|ngan|trieu|tr|vnd)\b/.test(normalized);
+  const hasLinkCue =
+    normalized.includes('truy cap') ||
+    normalized.includes('bam vao') ||
+    normalized.includes('nhan vao') ||
+    /https?:\/\//i.test(text);
+
+  if (hasAppLure && (hasRewardLure || hasLinkCue)) {
+    return {
+      triggered: true,
+      evidence:
+        'Dụ tải ứng dụng ngoài luồng kèm lời hứa tặng tiền/ưu đãi và đường link lạ — chiêu trò lừa đảo cài mã độc đánh cắp tiền hoặc dụ làm nhiệm vụ.',
+    };
+  }
+  return { triggered: false, evidence: '' };
 }
 
 export function evaluateRuleBasedMessage(
@@ -560,6 +1102,11 @@ export function evaluateRuleBasedMessage(
   const evidence: ScanResult['visualEvidence'] = [];
   const actionSteps: string[] = [];
 
+  const safeOtpNotice = !qrPayload && isSelfProtectiveOtpOrAuthNotice(combined);
+  const safeServiceNotice = !qrPayload
+    ? isLegitimateServiceNotice(combined)
+    : { matched: false, scamType: '', summary: '', actionSteps: [] as string[] };
+
   if (isOfficialCarrierPromotion(combined)) {
     level = 'green';
     scamType = 'Thông báo khuyến mãi nhà mạng hợp lệ';
@@ -569,6 +1116,20 @@ export function evaluateRuleBasedMessage(
       'Kiểm tra chi tiết trong ứng dụng My VNPT chính thức.',
       'Không cung cấp mã OTP hoặc mật khẩu cho bất kỳ ai.'
     );
+  } else if (safeOtpNotice) {
+    level = 'green';
+    scamType = 'Thông báo mã xác thực OTP / mật khẩu hợp lệ';
+    summary =
+      'Tin nhắn gửi mã xác thực kèm lời nhắc tuyệt đối không chia sẻ cho người khác, không chứa đường link lạ hay số điện thoại gọi lại.';
+    actionSteps.push(
+      'Nếu chính Ông/Bà vừa thao tác giao dịch hoặc đổi mật khẩu thì có thể sử dụng mã này.',
+      'Nếu Ông/Bà KHÔNG hề yêu cầu giao dịch, tuyệt đối giữ kín mã và không đọc cho bất kỳ ai.'
+    );
+  } else if (safeServiceNotice.matched) {
+    level = 'green';
+    scamType = safeServiceNotice.scamType;
+    summary = safeServiceNotice.summary;
+    actionSteps.push(...safeServiceNotice.actionSteps);
   } else {
     const redPatterns = [
       'otp',
@@ -576,8 +1137,16 @@ export function evaluateRuleBasedMessage(
       'nap them',
       'phi giai ngan',
       'phi mo khoa',
+      'phi hai quan',
+      'phi lam ho so',
       'khoa tai khoan',
       'khoa sau',
+      'khoa 2 chieu',
+      'khoa hai chieu',
+      'chuan hoa tti',
+      'chuan hoa tttb',
+      'tranh bi thu hoi',
+      'thu hoi sim',
       'trung thuong',
       'nhan thuong',
       'vneid',
@@ -592,37 +1161,123 @@ export function evaluateRuleBasedMessage(
       'chuyen tam',
       'tai khoan an toan',
       'cai ung dung',
+      'tai ngay app',
+      'tai app',
     ];
     const matchedRed = redPatterns.filter((p) => normalized.includes(p));
     const urlStatuses = entities.urls.map((u) => inspectUrlHeuristics(u));
     const hasDangerUrl = urlStatuses.some((u) => u.status === 'danger');
     const hasSuspiciousUrl = urlStatuses.some((u) => u.status === 'suspicious');
+    const hasUnverifiedUrlWithUnsolicitedCue =
+      urlStatuses.some((u) => u.status === 'unverified') &&
+      (entities.phones.length > 0 ||
+        ['truy cap', 'uu dai', 'tang ngay', 'nhan ngay', 'qua tang', 'bam vao', 'nhan vao'].some((kw) =>
+          normalized.includes(kw)
+        ));
     const emergencyScam = detectEmergencyTransferScam(combined);
+    const appRewardScam = detectAppRewardScam(combined);
+    const policeScam = detectPoliceOrLegalThreatScam(combined);
+    const taskScam = detectTaskRecruitmentScam(combined);
+    const advanceFeeScam = detectAdvanceFeeScam(combined);
+    const investmentScam = detectInvestmentScam(combined);
+    const fakeDebitScam = detectFakeBankDebitScam(combined);
 
     if (
       matchedRed.length >= 2 ||
       hasDangerUrl ||
       receiptForensics.anomalies.length > 0 ||
-      emergencyScam.triggered
+      emergencyScam.triggered ||
+      appRewardScam.triggered ||
+      policeScam.triggered ||
+      taskScam.triggered ||
+      advanceFeeScam.triggered ||
+      investmentScam.triggered ||
+      fakeDebitScam.triggered
     ) {
       level = 'red';
       scamType =
         receiptForensics.anomalies.length > 0
           ? 'Biên lai chuyển khoản / giải ngân giả mạo'
-          : hasDangerUrl
-            ? 'Giả mạo đường link / QR ngân hàng & cơ quan'
-            : emergencyScam.triggered
-              ? emergencyScam.isTeacherOrMedical
-                ? 'Giả danh thầy cô/bác sĩ báo cấp cứu lừa chuyển tiền'
-                : 'Báo tai nạn/cấp cứu khẩn cấp thúc ép chuyển tiền'
-              : 'Kịch bản lừa đảo chiếm đoạt tài sản';
+          : emergencyScam.triggered
+            ? emergencyScam.isTeacherOrMedical
+              ? 'Giả danh thầy cô/bác sĩ báo cấp cứu lừa chuyển tiền'
+              : 'Báo tai nạn/cấp cứu khẩn cấp thúc ép chuyển tiền'
+            : policeScam.triggered
+              ? 'Giả danh Công an / Cơ quan điều tra đe dọa pháp lý'
+              : taskScam.triggered
+                ? 'Lừa đảo tuyển CTV / chốt đơn thanh toán qua STK'
+                : advanceFeeScam.triggered
+                  ? 'Lừa đảo trúng thưởng / quà nước ngoài đóng phí'
+                  : investmentScam.triggered
+                    ? 'Lừa đảo đầu tư tài chính / kéo vốn lợi nhuận cao'
+                    : fakeDebitScam.triggered
+                      ? 'Giả danh ngân hàng báo trừ tiền + link giả'
+                      : hasDangerUrl
+                        ? 'Giả mạo đường link / QR ngân hàng & cơ quan'
+                        : appRewardScam.triggered
+                          ? 'Lừa đảo dụ tải ứng dụng lạ / tặng tiền ảo'
+                          : 'Kịch bản lừa đảo chiếm đoạt tài sản';
       summary = emergencyScam.triggered
         ? 'Phát hiện kịch bản lừa đảo khẩn cấp: báo tin tai nạn/cấp cứu và thúc ép chuyển tiền gấp vào tài khoản cá nhân.'
-        : 'Phát hiện dấu hiệu lừa đảo rõ ràng như thúc ép khẩn cấp, yêu cầu OTP/phí giải ngân hoặc đường link giả mạo.';
+        : policeScam.triggered
+          ? policeScam.evidence
+          : taskScam.triggered
+            ? taskScam.evidence
+            : advanceFeeScam.triggered
+              ? advanceFeeScam.evidence
+              : investmentScam.triggered
+                ? investmentScam.evidence
+                : fakeDebitScam.triggered
+                  ? fakeDebitScam.evidence
+                  : appRewardScam.triggered
+                    ? 'Phát hiện chiêu trò dụ tải app lạ để nhận tiền thưởng/ưu đãi — tuyệt đối không bấm link hay cài ứng dụng ngoài luồng.'
+                    : 'Phát hiện dấu hiệu lừa đảo rõ ràng như thúc ép khẩn cấp, yêu cầu OTP/phí giải ngân hoặc đường link giả mạo.';
       if (emergencyScam.triggered) {
         evidence.push({
           category: 'Kịch bản báo cấp cứu giả mạo',
           finding: emergencyScam.evidence,
+          severity: 'high',
+        });
+      }
+      if (policeScam.triggered) {
+        evidence.push({
+          category: 'Mạo danh cơ quan Công an / CSĐT',
+          finding: policeScam.evidence,
+          severity: 'high',
+        });
+      }
+      if (taskScam.triggered) {
+        evidence.push({
+          category: 'Dụ tuyển CTV / chốt đơn',
+          finding: taskScam.evidence,
+          severity: 'high',
+        });
+      }
+      if (advanceFeeScam.triggered) {
+        evidence.push({
+          category: 'Bẫy đóng phí nhận thưởng / nhận quà',
+          finding: advanceFeeScam.evidence,
+          severity: 'high',
+        });
+      }
+      if (investmentScam.triggered) {
+        evidence.push({
+          category: 'Dụ đầu tư / kéo vốn cam kết lời',
+          finding: investmentScam.evidence,
+          severity: 'high',
+        });
+      }
+      if (fakeDebitScam.triggered) {
+        evidence.push({
+          category: 'Giả mạo cảnh báo trừ tiền ngân hàng',
+          finding: fakeDebitScam.evidence,
+          severity: 'high',
+        });
+      }
+      if (appRewardScam.triggered) {
+        evidence.push({
+          category: 'Dụ tải ứng dụng & tặng tiền ảo',
+          finding: appRewardScam.evidence,
           severity: 'high',
         });
       }
@@ -661,12 +1316,17 @@ export function evaluateRuleBasedMessage(
           'Tự gọi lại số ngân hàng sau thẻ ATM hoặc người thân theo số cũ đã lưu.'
         );
       }
-    } else if (matchedRed.length === 1 || hasSuspiciousUrl || detectFamilyImpersonationTrigger(combined)) {
+    } else if (
+      matchedRed.length === 1 ||
+      hasSuspiciousUrl ||
+      hasUnverifiedUrlWithUnsolicitedCue ||
+      detectFamilyImpersonationTrigger(combined)
+    ) {
       level = 'orange';
       scamType = detectFamilyImpersonationTrigger(combined)
         ? 'Nghi vấn mạo danh người thân vay/xin tiền gấp'
         : 'Nội dung đáng ngờ cần xác minh thêm';
-      summary = 'Có yếu tố bất thường hoặc chưa xác minh được nguồn gửi, Cụ chưa nên làm theo ngay.';
+      summary = 'Có yếu tố bất thường hoặc chưa xác minh được nguồn gửi, Ông/Bà chưa nên làm theo ngay.';
       evidence.push({
         category: 'Tín hiệu đáng nghi',
         finding: 'Nội dung yêu cầu hành động khẩn hoặc chứa liên kết chưa rõ uy tín.',
@@ -816,10 +1476,121 @@ export function mergeImageScanSignals(
   }
 
   const officialPromo = isOfficialCarrierPromotion(combinedText);
+  const safeOtpNotice = !qrPayload && isSelfProtectiveOtpOrAuthNotice(combinedText);
+  const safeServiceNotice = !qrPayload && isLegitimateServiceNotice(combinedText).matched;
+
   if (officialPromo && level !== 'red') {
     level = 'green';
     summary =
       'Đây có vẻ là thông báo khuyến mãi từ tên miền chính thức của VNPT/VinaPhone và không hỏi OTP hay chuyển khoản cá nhân.';
+  }
+
+  const textUrlChecks = mergedUrls.map((u) => inspectUrlHeuristics(u));
+  const dangerTextUrl = textUrlChecks.find((u) => u.valid && u.status === 'danger');
+  const suspiciousTextUrl = textUrlChecks.find((u) => u.valid && u.status === 'suspicious');
+  if (dangerTextUrl) {
+    level = 'red';
+    if (isGenericGreenCopy || aiScan.alertLevel !== 'red') {
+      scamType = 'Giả mạo đường link / QR ngân hàng & cơ quan';
+      if (isGenericGreenCopy || aiScan.alertLevel === 'green') {
+        summary = `Phát hiện đường link có dấu hiệu giả mạo nguy hiểm (${dangerTextUrl.hostname}): ${dangerTextUrl.reasons[0]}`;
+      }
+    }
+    const dangerFinding = `${dangerTextUrl.hostname}: ${dangerTextUrl.reasons[0]}`;
+    if (!evidence.some((ev) => ev.finding.includes(dangerTextUrl.hostname))) {
+      evidence.unshift({
+        category: 'Liên kết / QR nguy hiểm',
+        finding: dangerFinding,
+        severity: 'high',
+      });
+    }
+    if (actionSteps.length === 0) {
+      actionSteps.push(
+        'Tuyệt đối không bấm vào đường link trong tin nhắn và không nhập thông tin cá nhân, CCCD hay mã OTP.',
+        'Tự mở ứng dụng chính thức hoặc gọi tổng đài chính thức của đơn vị để kiểm chứng.'
+      );
+    }
+  } else if (suspiciousTextUrl && level === 'green' && !officialPromo) {
+    level = 'orange';
+    if (isGenericGreenCopy) {
+      scamType = 'Đường link lạ đáng ngờ cần cảnh giác';
+      summary = `Phát hiện liên kết đáng nghi (${suspiciousTextUrl.hostname}): ${suspiciousTextUrl.reasons[0]}`;
+    }
+    if (!evidence.some((ev) => ev.finding.includes(suspiciousTextUrl.hostname))) {
+      evidence.unshift({
+        category: 'Liên kết đáng nghi',
+        finding: `${suspiciousTextUrl.hostname}: ${suspiciousTextUrl.reasons[0]}`,
+        severity: 'medium',
+      });
+    }
+    if (actionSteps.length === 0) {
+      actionSteps.push(
+        'Không bấm vào đường link lạ khi chưa xác minh rõ nguồn gửi.',
+        'Kiểm tra lại qua ứng dụng chính thức hoặc hỏi người thân trước khi thao tác.'
+      );
+    }
+  }
+
+  const extraScamDetectors: {
+    triggered: boolean;
+    category: string;
+    scamType: string;
+    evidence: string;
+  }[] = [
+    {
+      ...detectPoliceOrLegalThreatScam(combinedText),
+      category: 'Mạo danh cơ quan Công an / CSĐT',
+      scamType: 'Giả danh Công an / Cơ quan điều tra đe dọa pháp lý',
+    },
+    {
+      ...detectTaskRecruitmentScam(combinedText),
+      category: 'Dụ tuyển CTV / chốt đơn',
+      scamType: 'Lừa đảo tuyển CTV / chốt đơn thanh toán qua STK',
+    },
+    {
+      ...detectAdvanceFeeScam(combinedText),
+      category: 'Bẫy đóng phí nhận thưởng / nhận quà',
+      scamType: 'Lừa đảo trúng thưởng / quà nước ngoài đóng phí',
+    },
+    {
+      ...detectInvestmentScam(combinedText),
+      category: 'Dụ đầu tư / kéo vốn cam kết lời',
+      scamType: 'Lừa đảo đầu tư tài chính / kéo vốn lợi nhuận cao',
+    },
+    {
+      ...detectFakeBankDebitScam(combinedText),
+      category: 'Giả mạo cảnh báo trừ tiền ngân hàng',
+      scamType: 'Giả danh ngân hàng báo trừ tiền + link giả',
+    },
+    {
+      ...detectAppRewardScam(combinedText),
+      category: 'Dụ tải ứng dụng & tặng tiền ảo',
+      scamType: 'Lừa đảo dụ tải ứng dụng lạ / tặng tiền ảo',
+    },
+  ];
+
+  for (const det of extraScamDetectors) {
+    if (!det.triggered) continue;
+    level = 'red';
+    if (isGenericGreenCopy || aiScan.alertLevel !== 'red') {
+      scamType = det.scamType;
+      if (isGenericGreenCopy || aiScan.alertLevel === 'green') {
+        summary = det.evidence;
+      }
+    }
+    if (!evidence.some((ev) => ev.category === det.category)) {
+      evidence.unshift({
+        category: det.category,
+        finding: det.evidence,
+        severity: 'high',
+      });
+    }
+    if (actionSteps.length === 0) {
+      actionSteps.push(
+        'Tuyệt đối không chuyển tiền, không bấm link và không làm theo hướng dẫn trong tin nhắn.',
+        'Chặn số lạ hoặc gọi thẳng số người thân / tổng đài chính thức để kiểm chứng.'
+      );
+    }
   }
 
   const emergencyScam = detectEmergencyTransferScam(combinedText);
@@ -850,6 +1621,7 @@ export function mergeImageScanSignals(
   }
 
   const impersonation = detectImpersonation(combinedText, contacts);
+  const skipBenignImpersonationEscalation = officialPromo || safeOtpNotice || safeServiceNotice;
   if (impersonation.matchedBlocked.length > 0) {
     level = 'red';
     impersonationWarning = impersonation.warning;
@@ -857,7 +1629,7 @@ export function mergeImageScanSignals(
       scamType = 'Trùng khớp danh sách chặn cảnh báo';
       summary = impersonation.warning;
     }
-  } else if (impersonation.warning && !officialPromo) {
+  } else if (impersonation.warning && !skipBenignImpersonationEscalation) {
     impersonationWarning = impersonation.warning;
     if (level === 'green') {
       level = 'orange';

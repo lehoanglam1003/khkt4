@@ -2,20 +2,31 @@ import { useEffect, useState } from 'react';
 import {
   CheckSquare,
   Clock,
+  ExternalLink,
   Hand,
+  MessageSquare,
   PhoneCall,
   Square,
   Unlock,
   Volume2,
   X,
 } from 'lucide-react';
+import {
+  buildSmsHref,
+  buildZaloChatUrl,
+  collectCallableSosOptions,
+  resolveSelectedSosOption,
+} from '../shared/sosContacts';
 import { EMERGENCY_SITUATIONS } from '../shared/trainingData';
-import type { DiaryEntry, VoiceRegion } from '../types/safeai';
+import type { DiaryEntry, TrustedContact, VoiceRegion } from '../types/safeai';
 
 interface EmergencyBrakeModalProps {
   isOpen: boolean;
   entry: DiaryEntry | null;
   sosNumbers: [string, string];
+  trustedContacts?: TrustedContact[];
+  selectedSosPhone?: string;
+  onSelectSosPhone?: (phone: string) => void;
   voiceRegion: VoiceRegion;
   onChangeVoiceRegion: (region: VoiceRegion) => void;
   onClose: () => void;
@@ -36,6 +47,9 @@ export function EmergencyBrakeModal({
   isOpen,
   entry,
   sosNumbers,
+  trustedContacts = [],
+  selectedSosPhone = '',
+  onSelectSosPhone,
   voiceRegion,
   onChangeVoiceRegion,
   onClose,
@@ -50,8 +64,10 @@ export function EmergencyBrakeModal({
   const [checkedItems, setCheckedItems] = useState<string[]>(entry?.checklist ?? []);
   const [stepIndex, setStepIndex] = useState(0);
   const [savedNotice, setSavedNotice] = useState('');
+  const [zaloCopiedNotice, setZaloCopiedNotice] = useState(false);
   const [cooldownSeconds, setCooldownSeconds] = useState<number>(60);
   const [unlockedEarly, setUnlockedEarly] = useState<boolean>(false);
+  const [localSosPhone, setLocalSosPhone] = useState<string>(selectedSosPhone);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -59,11 +75,13 @@ export function EmergencyBrakeModal({
     setCheckedItems(entry?.checklist ?? []);
     setStepIndex(0);
     setSavedNotice('');
+    setZaloCopiedNotice(false);
+    setLocalSosPhone(selectedSosPhone);
     // Activate 60-second cooling-off lock automatically on Red alerts or SOS triggers
     const shouldLock = !entry || entry.alertLevel === 'red';
     setCooldownSeconds(shouldLock ? 60 : 0);
     setUnlockedEarly(!shouldLock);
-  }, [isOpen, entry]);
+  }, [isOpen, entry, selectedSosPhone]);
 
   useEffect(() => {
     if (!isOpen || unlockedEarly || cooldownSeconds <= 0) return;
@@ -112,7 +130,15 @@ export function EmergencyBrakeModal({
     setTimeout(() => setSavedNotice(''), 3000);
   };
 
-  const validSos = sosNumbers.map((s) => s.trim()).filter(Boolean);
+  const sosOptions = collectCallableSosOptions(sosNumbers, trustedContacts);
+  const chosenSosOption = resolveSelectedSosOption(
+    sosOptions,
+    onSelectSosPhone ? selectedSosPhone : localSosPhone
+  );
+  const handleChooseSosPhone = (phone: string) => {
+    setLocalSosPhone(phone);
+    onSelectSosPhone?.(phone);
+  };
   const isCoolingDown = !unlockedEarly && cooldownSeconds > 0;
 
   return (
@@ -174,7 +200,7 @@ export function EmergencyBrakeModal({
               </button>
             </div>
             <p className="mt-2 text-base text-red-950">
-              Kẻ gian luôn hù dọa "khóa tài khoản sau vài phút" để Cụ hoảng loạn. Cụ hãy hít thở sâu 4 giây, uống ngụm nước và tuyệt đối không mở ứng dụng ngân hàng trong lúc đang nói chuyện điện thoại.
+              Kẻ gian luôn hù dọa "khóa tài khoản sau vài phút" để Ông/Bà hoảng loạn. Ông/Bà hãy hít thở sâu 4 giây, uống ngụm nước và tuyệt đối không mở ứng dụng ngân hàng trong lúc đang nói chuyện điện thoại.
             </p>
           </div>
         )}
@@ -206,7 +232,7 @@ export function EmergencyBrakeModal({
 
         <div className="mt-5">
           <label htmlFor="brake-situation-select" className="block text-base font-semibold text-slate-900">
-            Tình huống hiện tại của Cụ:
+            Tình huống hiện tại của Ông/Bà:
           </label>
           <select
             id="brake-situation-select"
@@ -274,21 +300,120 @@ export function EmergencyBrakeModal({
           </button>
         </div>
 
-        {validSos.length > 0 ? (
+        {sosOptions.length > 0 && chosenSosOption ? (
           <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
-            <p className="text-sm font-semibold text-slate-700">Gọi nhanh người thân đã lưu</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {validSos.map((num, idx) => (
-                <a
-                  key={num + idx}
-                  href={`tel:${num}`}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-base font-semibold text-white hover:bg-red-700"
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-bold text-slate-800">
+                Gọi nhanh người thân (SOS)
+              </p>
+              {onOpenContacts && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenContacts();
+                  }}
+                  className="text-xs font-bold text-blue-700 hover:underline"
                 >
-                  <PhoneCall className="h-4 w-4" aria-hidden="true" />
-                  <span>Gọi người thân {idx + 1}: {num}</span>
-                </a>
-              ))}
+                  Thêm / đổi số
+                </button>
+              )}
             </div>
+
+            {sosOptions.length >= 2 && (
+              <div className="mt-2.5 space-y-2">
+                <label htmlFor="brake-sos-select" className="block text-sm font-semibold text-slate-700">
+                  Lựa chọn số điện thoại người thân:
+                </label>
+                <select
+                  id="brake-sos-select"
+                  value={chosenSosOption.phone}
+                  onChange={(e) => handleChooseSosPhone(e.target.value)}
+                  className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-slate-900"
+                >
+                  {sosOptions.map((opt) => (
+                    <option key={opt.id} value={opt.phone}>
+                      {opt.label} — {opt.phone}
+                    </option>
+                  ))}
+                </select>
+                <div className="flex flex-wrap gap-2">
+                  {sosOptions.map((opt) => {
+                    const active = opt.phone === chosenSosOption.phone;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleChooseSosPhone(opt.phone)}
+                        className={`min-h-[40px] rounded-xl border px-3 py-1.5 text-sm font-semibold transition-colors ${
+                          active
+                            ? 'border-red-600 bg-red-50 text-red-900'
+                            : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        {opt.label}: {opt.phone}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <a
+                href={`tel:${chosenSosOption.phone}`}
+                className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-base font-bold text-white hover:bg-red-700"
+              >
+                <PhoneCall className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  Gọi ngay {chosenSosOption.label}: {chosenSosOption.phone}
+                </span>
+              </a>
+              <a
+                href={buildSmsHref(
+                  chosenSosOption.phone,
+                  'Bố/Mẹ đang cần gọi gấp trên SafeAI, con/cháu gọi lại ngay nhé!'
+                )}
+                className="inline-flex min-h-[46px] items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100"
+              >
+                <MessageSquare className="h-4 w-4 text-blue-700" aria-hidden="true" />
+                <span>Nhắn SMS gọi lại</span>
+              </a>
+              <a
+                href={buildZaloChatUrl(chosenSosOption.phone)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => {
+                  setZaloCopiedNotice(true);
+                  try {
+                    void navigator.clipboard.writeText(
+                      'Bố/Mẹ đang cần gọi gấp trên SafeAI, con/cháu gọi lại ngay nhé!'
+                    );
+                  } catch {
+                    // ignore clipboard failure
+                  }
+                }}
+                className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-blue-700 px-3.5 py-2 text-sm font-bold text-white hover:bg-blue-800"
+              >
+                <ExternalLink className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Copy &amp; Mở Zalo</span>
+              </a>
+              <a
+                href="tel:113"
+                className="inline-flex min-h-[46px] items-center gap-2 rounded-xl border border-red-200 bg-white px-3.5 py-2 text-sm font-bold text-red-700 hover:bg-red-50"
+              >
+                <PhoneCall className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Gọi 113</span>
+              </a>
+            </div>
+            {zaloCopiedNotice && (
+              <p className="mt-2 text-xs font-semibold text-emerald-700" role="status">
+                Đã sao chép lời nhắn — chỉ cần dán vào khung chat Zalo vừa mở.
+              </p>
+            )}
+            <p className="mt-2.5 text-xs leading-relaxed text-slate-600">
+              Nếu cuộc gọi báo &quot;người dùng bận&quot;: kiểm tra lại số đã lưu không bị trùng số máy của Ông/Bà, và bảo người thân tắt Chế độ Tập trung / Không làm phiền hoặc Chặn số lạ, hoặc bấm &quot;Nhắn SMS gọi lại&quot;.
+            </p>
           </div>
         ) : (
           <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">

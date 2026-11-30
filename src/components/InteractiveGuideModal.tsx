@@ -403,7 +403,7 @@ export function InteractiveGuideModal({
                     </h3>
                   </div>
                   <p className="mt-1 text-xs text-slate-600 sm:text-sm">
-                    Cụ bấm chọn một tình huống bên dưới để thấy rõ dữ liệu ẩn bên trong mã QR.
+                    Ông/Bà bấm chọn một tình huống bên dưới để thấy rõ dữ liệu ẩn bên trong mã QR.
                   </p>
                   <div className="mt-3 space-y-3">
                     <div className="flex flex-wrap gap-2">
@@ -474,7 +474,7 @@ export function InteractiveGuideModal({
                     </h3>
                   </div>
                   <p className="mt-1 text-xs text-slate-600 sm:text-sm">
-                    Cụ bấm vào một câu nói mẫu để xem SafeAI phản ứng ngay lập tức.
+                    Ông/Bà bấm vào một câu nói mẫu để xem SafeAI phản ứng ngay lập tức.
                   </p>
                   <div className="mt-3 space-y-3">
                     <div className="flex flex-wrap gap-2">
@@ -543,11 +543,11 @@ export function InteractiveGuideModal({
 
                   <div className="rounded-2xl border-2 border-red-300 bg-red-50 p-4 text-red-950">
                     <p className="text-sm font-extrabold uppercase tracking-wide text-red-800">
-                      Khi bấm nút đỏ SOS Khẩn cấp ở góc dưới
+                      Khi bấm nút đỏ SOS ở góc trên bên phải
                     </p>
                     <ul className="mt-2 space-y-1.5 text-sm leading-relaxed">
-                      <li>• Bật đồng hồ bình tĩnh 60 giây để tránh bị kẻ gian hù dọa thúc ép.</li>
-                      <li>• Hiện sẵn nút gọi 1 chạm tới 2 số người thân đã lưu và Công an 113.</li>
+                      <li>• Nếu đã lưu số người thân: bấm là gọi thẳng ngay tới số người thân đã lưu và báo động sang máy con cháu.</li>
+                      <li>• Nếu chưa lưu số hoặc mở từ cảnh báo Đỏ: bật khóa bình tĩnh 60 giây, gợi ý gọi 113 và danh sách xử lý từng bước.</li>
                       <li>• Hỗ trợ gọi tổng đài khóa thẻ 24/7 và sao chép Biên bản trình báo.</li>
                     </ul>
                   </div>

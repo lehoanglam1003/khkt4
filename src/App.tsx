@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { PhoneCall } from 'lucide-react';
 import { TopNav, type AppTab } from './components/TopNav';
 import { LoginScreen } from './components/LoginScreen';
 import { UnifiedSafeStudio } from './components/UnifiedSafeStudio';
@@ -10,8 +9,13 @@ import { InteractiveGuideModal } from './components/InteractiveGuideModal';
 import { OfflineBanner } from './components/PWAInstallButton';
 import { RecoveryWizardModal } from './components/RecoveryWizardModal';
 import { SettingsModal } from './components/SettingsModal';
+import { SosCallSelectorModal } from './components/SosCallSelectorModal';
 import { useFamilySync } from './hooks/useFamilySync';
 import type { GuideTopic } from './shared/guideContent';
+import {
+  collectCallableSosOptions,
+  resolveSelectedSosOption,
+} from './shared/sosContacts';
 import { splitVietnameseSpeechChunks } from './shared/speechUtils';
 import {
   GLOBAL_HIGH_CONTRAST_KEY,
@@ -39,6 +43,7 @@ function userStorageKeys(phone: string) {
     diary: `safeai_diary_v2_${scope}`,
     contacts: `safeai_contacts_v2_${scope}`,
     sos: `safeai_sos_v2_${scope}`,
+    sosSelected: `safeai_sos_selected_v2_${scope}`,
     training: `safeai_training_v2_${scope}`,
     voiceRegion: `safeai_voice_region_v2_${scope}`,
     familyChallenge: `safeai_family_challenge_v2_${scope}`,
@@ -78,6 +83,7 @@ export default function App() {
   const [diaryEntries, setDiaryEntries] = useState<DiaryEntry[]>([]);
   const [trustedContacts, setTrustedContacts] = useState<TrustedContact[]>([DEFAULT_BLOCKED_CONTACT]);
   const [sosNumbers, setSosNumbers] = useState<[string, string]>(['', '']);
+  const [selectedSosPhone, setSelectedSosPhone] = useState<string>('');
   const [trainingProgress, setTrainingProgress] = useState<Record<string, TrainingProgress>>({});
   const [voiceRegion, setVoiceRegion] = useState<VoiceRegion>('auto');
   const [familyChallenge, setFamilyChallenge] = useState<FamilyChallengeConfig>(DEFAULT_CHALLENGE);
@@ -86,13 +92,14 @@ export default function App() {
     {
       id: 'welcome-1',
       role: 'model',
-      text: 'Cháu chào Cụ! Cụ có thể hỏi cháu về bất kỳ tin nhắn, cuộc gọi hay ảnh chụp nào đáng nghi, hoặc bấm nút micro để nói chuyện trực tiếp nhé.',
+      text: 'Cháu chào Ông/Bà! Ông/Bà có thể hỏi cháu về bất kỳ tin nhắn, cuộc gọi hay ảnh chụp nào đáng nghi, hoặc bấm nút micro để nói chuyện trực tiếp nhé.',
       alertLevel: 'green',
       createdAt: new Date().toISOString(),
     },
   ]);
 
   const [brakeModalOpen, setBrakeModalOpen] = useState(false);
+  const [sosPickerModalOpen, setSosPickerModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [guideModalOpen, setGuideModalOpen] = useState(false);
   const [guideInitialTopic, setGuideInitialTopic] = useState<GuideTopic>('overview');
@@ -167,6 +174,7 @@ export default function App() {
     setDiaryEntries(loadJson<DiaryEntry[]>(keys.diary, []));
     setTrustedContacts(loadJson<TrustedContact[]>(keys.contacts, [DEFAULT_BLOCKED_CONTACT]));
     setSosNumbers(loadJson<[string, string]>(keys.sos, ['', '']));
+    setSelectedSosPhone(loadJson<string>(keys.sosSelected, ''));
     setTrainingProgress(loadJson<Record<string, TrainingProgress>>(keys.training, {}));
     setVoiceRegion(loadJson<VoiceRegion>(keys.voiceRegion, 'auto'));
     setFamilyChallenge(loadJson<FamilyChallengeConfig>(keys.familyChallenge, DEFAULT_CHALLENGE));
@@ -203,6 +211,11 @@ export default function App() {
     if (!currentUser) return;
     localStorage.setItem(userStorageKeys(currentUser.phone).sos, JSON.stringify(sosNumbers));
   }, [sosNumbers, currentUser]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    localStorage.setItem(userStorageKeys(currentUser.phone).sosSelected, JSON.stringify(selectedSosPhone));
+  }, [selectedSosPhone, currentUser]);
 
   useEffect(() => {
     if (!currentUser) return;
@@ -427,7 +440,11 @@ export default function App() {
     }
   }
 
-  function handleTriggerSos() {
+  const callableSosOptions = collectCallableSosOptions(sosNumbers, trustedContacts);
+  const activeSosOption = resolveSelectedSosOption(callableSosOptions, selectedSosPhone);
+  const primarySosNumber = activeSosOption?.phone ?? '';
+
+  function handleTriggerSos(options?: { openModalOnly?: boolean; directCall?: boolean }) {
     if (familySync.status === 'connected' && familySync.role === 'parent') {
       familySync.sendFamilyAlert({
         id: `sos-${Date.now()}`,
@@ -436,13 +453,22 @@ export default function App() {
         summary: `${currentUser?.displayName || 'Bố/Mẹ'} vừa bấm nút SOS Khẩn cấp trên SafeAI và cần hỗ trợ ngay!`,
       });
     }
-    const firstSos = sosNumbers.find((s) => s.trim().length > 0);
+    if (options?.directCall && primarySosNumber) {
+      stopSpeaking();
+      showToast(`Đang gọi thẳng người thân: ${primarySosNumber}`);
+      return;
+    }
+    if (!options?.openModalOnly && callableSosOptions.length >= 2) {
+      stopSpeaking();
+      setSosPickerModalOpen(true);
+      return;
+    }
     setActiveBrakeEntry(diaryEntries[0] ?? null);
     setBrakeModalOpen(true);
-    if (firstSos) {
-      showToast(`Đã mở bảng SOS — Số người thân: ${firstSos}`);
+    if (primarySosNumber) {
+      showToast(`Đã mở bảng SOS — Số người thân: ${primarySosNumber}`);
     } else {
-      showToast('Đã mở bảng SOS khẩn cấp — Cụ có thể gọi 113 hoặc lưu số người thân ở mục Tra cứu.');
+      showToast('Chưa có số người thân — Ông/Bà có thể gọi 113 hoặc lưu số người thân ở mục Tra cứu.');
     }
   }
 
@@ -496,7 +522,7 @@ export default function App() {
       onGoToScanner={() => setActiveTab('scan')}
       onGoToVoiceShield={() => setActiveTab('scan')}
       onGoToLookup={() => setActiveTab('lookup')}
-      onOpenSos={handleTriggerSos}
+      onOpenSos={() => handleTriggerSos({ openModalOnly: true })}
       onSpeakText={(txt) => void handleSpeakText(txt)}
       onStopSpeaking={stopSpeaking}
       isSpeaking={isSpeaking}
@@ -526,6 +552,8 @@ export default function App() {
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         onTriggerSos={handleTriggerSos}
+        primarySosNumber={primarySosNumber}
+        callableSosCount={callableSosOptions.length}
         diaryCount={diaryEntries.length}
         currentUser={currentUser}
         onLogout={() => void handleLogout()}
@@ -606,6 +634,8 @@ export default function App() {
             trustedContacts={trustedContacts}
             familyChallenge={familyChallenge}
             sosNumbers={sosNumbers}
+            selectedSosPhone={primarySosNumber}
+            onSelectSosPhone={setSelectedSosPhone}
             latestScan={latestScan}
             onScanComplete={handleScanComplete}
             onOpenEmergencyBrake={handleOpenBrakeForScan}
@@ -655,6 +685,9 @@ export default function App() {
               setTrustedContacts((prev) => prev.filter((c) => c.id !== id))
             }
             sosNumbers={sosNumbers}
+            selectedSosPhone={primarySosNumber}
+            onSelectSosPhone={setSelectedSosPhone}
+            currentUserPhone={currentUser.isGuest ? undefined : currentUser.phone}
             onSaveSosNumbers={setSosNumbers}
             familyChallenge={familyChallenge}
             onSaveFamilyChallenge={setFamilyChallenge}
@@ -708,10 +741,26 @@ export default function App() {
         )}
       </main>
 
+      <SosCallSelectorModal
+        isOpen={sosPickerModalOpen}
+        options={callableSosOptions}
+        selectedPhone={primarySosNumber}
+        onSelectPhone={setSelectedSosPhone}
+        onClose={() => setSosPickerModalOpen(false)}
+        onOpenEmergencyBrake={() => {
+          setActiveBrakeEntry(diaryEntries[0] ?? null);
+          setBrakeModalOpen(true);
+        }}
+        onOpenContacts={() => setActiveTab('lookup')}
+      />
+
       <EmergencyBrakeModal
         isOpen={brakeModalOpen}
         entry={activeBrakeEntry}
         sosNumbers={sosNumbers}
+        trustedContacts={trustedContacts}
+        selectedSosPhone={primarySosNumber}
+        onSelectSosPhone={setSelectedSosPhone}
         voiceRegion={voiceRegion}
         onChangeVoiceRegion={setVoiceRegion}
         onClose={() => setBrakeModalOpen(false)}
@@ -753,20 +802,6 @@ export default function App() {
       />
 
       {guideModalElement}
-
-      {!brakeModalOpen && !recoveryModalOpen && !guideModalOpen && !settingsModalOpen && (
-        <button
-          type="button"
-          onClick={handleTriggerSos}
-          aria-label="SOS Khẩn cấp — Mở hỗ trợ khẩn cấp và gọi người thân ngay"
-          className="fixed bottom-20 right-4 z-40 inline-flex min-h-[60px] items-center gap-3 rounded-2xl border-4 border-white bg-red-700 px-5 py-3 text-white shadow-2xl ring-2 ring-slate-900/35 transition-transform hover:bg-red-800 active:scale-[0.98] md:bottom-6 md:right-6 md:min-h-[64px] md:px-6"
-        >
-          <PhoneCall className="h-6 w-6 shrink-0 stroke-[2.5]" aria-hidden="true" />
-          <span className="whitespace-nowrap text-lg font-extrabold tracking-wide">
-            SOS Khẩn cấp
-          </span>
-        </button>
-      )}
     </div>
   );
 }

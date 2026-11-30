@@ -15,6 +15,11 @@ import {
   Trash2,
 } from 'lucide-react';
 import { FamilyGuardianSync } from './FamilyGuardianSync';
+import { normalizeDialablePhone } from '../shared/scamRules';
+import {
+  collectCallableSosOptions,
+  resolveSelectedSosOption,
+} from '../shared/sosContacts';
 import type {
   AlertLevel,
   FamilyAlertEvent,
@@ -60,6 +65,9 @@ interface LookupAndContactsPanelProps {
   onAddContact: (label: string, identifier: string, kind: 'trusted' | 'blocked') => void;
   onDeleteContact: (id: string) => void;
   sosNumbers: [string, string];
+  selectedSosPhone?: string;
+  onSelectSosPhone?: (phone: string) => void;
+  currentUserPhone?: string;
   onSaveSosNumbers: (sos: [string, string]) => void;
   familyChallenge: FamilyChallengeConfig;
   onSaveFamilyChallenge: (cfg: FamilyChallengeConfig) => void;
@@ -74,6 +82,9 @@ export function LookupAndContactsPanel({
   onAddContact,
   onDeleteContact,
   sosNumbers,
+  selectedSosPhone = '',
+  onSelectSosPhone,
+  currentUserPhone,
   onSaveSosNumbers,
   familyChallenge,
   onSaveFamilyChallenge,
@@ -101,6 +112,7 @@ export function LookupAndContactsPanel({
   const [sos1, setSos1] = useState(sosNumbers[0]);
   const [sos2, setSos2] = useState(sosNumbers[1]);
   const [sosSaved, setSosSaved] = useState('');
+  const [sosWarning, setSosWarning] = useState('');
 
   // Family Challenge Phrase state
   const [challengeQuestion, setChallengeQuestion] = useState(familyChallenge.question);
@@ -270,9 +282,27 @@ export function LookupAndContactsPanel({
 
   function handleSaveSos(e: React.FormEvent) {
     e.preventDefault();
-    onSaveSosNumbers([sos1.trim(), sos2.trim()]);
-    setSosSaved('Đã lưu 2 số liên hệ khẩn cấp.');
-    setTimeout(() => setSosSaved(''), 3000);
+    setSosWarning('');
+    const clean1 = normalizeDialablePhone(sos1);
+    const clean2 = normalizeDialablePhone(sos2);
+
+    if ((sos1.trim() && clean1.length < 9) || (sos2.trim() && clean2.length < 9)) {
+      setSosWarning('Số điện thoại chưa đủ 9–11 chữ số hợp lệ. Ông/Bà kiểm tra lại giúp cháu nhé.');
+      return;
+    }
+
+    const selfNorm = currentUserPhone ? normalizeDialablePhone(currentUserPhone) : '';
+    if (selfNorm && (clean1 === selfNorm || clean2 === selfNorm)) {
+      setSosWarning(
+        'Lưu ý: Số vừa nhập trùng với số máy đang dùng của Ông/Bà — tự gọi vào số mình sẽ báo "người dùng bận". Hãy nhập số của con/cháu.'
+      );
+    }
+
+    setSos1(clean1);
+    setSos2(clean2);
+    onSaveSosNumbers([clean1, clean2]);
+    setSosSaved('Đã chuẩn hóa và lưu số liên hệ khẩn cấp.');
+    setTimeout(() => setSosSaved(''), 3500);
   }
 
   function handleSaveChallenge(e: React.FormEvent) {
@@ -690,7 +720,7 @@ export function LookupAndContactsPanel({
             <h2 className="text-xl font-bold text-slate-900">Mật khẩu bí mật gia đình</h2>
           </div>
           <p className="mt-1 text-base text-slate-600">
-            Chống giả giọng AI hoặc mạo danh con cháu nhắn tin mượn tiền gấp. Khi phát hiện tin nhắn người thân xin tiền, SafeAI sẽ nhắc Cụ hỏi câu này.
+            Chống giả giọng AI hoặc mạo danh con cháu nhắn tin mượn tiền gấp. Khi phát hiện tin nhắn người thân xin tiền, SafeAI sẽ nhắc Ông/Bà hỏi câu này.
           </p>
           <form onSubmit={handleSaveChallenge} className="mt-4 space-y-3">
             <div>
@@ -708,7 +738,7 @@ export function LookupAndContactsPanel({
             </div>
             <div>
               <label htmlFor="family-hint" className="block text-sm font-semibold text-slate-700">
-                Gợi ý đáp án (chỉ lưu trên máy Cụ)
+                Gợi ý đáp án (chỉ lưu trên máy Ông/Bà)
               </label>
               <input
                 id="family-hint"
@@ -771,12 +801,54 @@ export function LookupAndContactsPanel({
             >
               Lưu số khẩn cấp
             </button>
+            {sosWarning && (
+              <p className="text-sm font-semibold text-amber-800" role="alert">
+                {sosWarning}
+              </p>
+            )}
             {sosSaved && (
               <p className="text-sm font-semibold text-emerald-700" role="status">
                 {sosSaved}
               </p>
             )}
           </form>
+
+          {(() => {
+            const callableOptions = collectCallableSosOptions(sosNumbers, trustedContacts);
+            const activeOption = resolveSelectedSosOption(callableOptions, selectedSosPhone);
+            if (callableOptions.length === 0 || !activeOption) return null;
+            return (
+              <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                <label htmlFor="sos-preferred-select" className="block text-sm font-bold text-slate-800">
+                  Chọn số điện thoại người thân ưu tiên (gọi SOS):
+                </label>
+                <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                  <select
+                    id="sos-preferred-select"
+                    value={activeOption.phone}
+                    onChange={(e) => onSelectSosPhone?.(e.target.value)}
+                    className="min-h-[44px] flex-1 rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-slate-900"
+                  >
+                    {callableOptions.map((opt) => (
+                      <option key={opt.id} value={opt.phone}>
+                        {opt.label} — {opt.phone}
+                      </option>
+                    ))}
+                  </select>
+                  <a
+                    href={`tel:${activeOption.phone}`}
+                    className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-red-600 px-4 text-sm font-bold text-white hover:bg-red-700"
+                  >
+                    <Phone className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Gọi ngay</span>
+                  </a>
+                </div>
+                <p className="mt-1.5 text-xs text-slate-600">
+                  Danh sách tự động gộp Người thân 1, Người thân 2 và các số điện thoại trong Danh bạ đáng tin.
+                </p>
+              </div>
+            );
+          })()}
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-6">

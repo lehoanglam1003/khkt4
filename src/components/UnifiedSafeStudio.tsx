@@ -6,6 +6,7 @@ import {
   Check,
   Copy,
   Crop,
+  ExternalLink,
   FileAudio,
   FileSearch,
   FileText,
@@ -16,6 +17,7 @@ import {
   Mail,
   MessageSquare,
   Mic,
+  PhoneCall,
   PhoneOff,
   QrCode,
   Radio,
@@ -32,16 +34,20 @@ import {
   X,
 } from 'lucide-react';
 import {
-  buildChatHandoffSummary,
   buildFamilyHandoffSummary,
   buildLiveCallHandoffSummary,
 } from '../shared/familyHandoff';
 import { classifyChatAlertLevel, detectLiveCallRisk, isShortenedOrApkUrl } from '../shared/scamRules';
+import {
+  buildSmsHref,
+  buildZaloChatUrl,
+  collectCallableSosOptions,
+  resolveSelectedSosOption,
+} from '../shared/sosContacts';
 import { parseVietQrPayload } from '../shared/vietqrParser';
 import {
   analyzeImageDiagnostics,
   fileToDataUrl,
-  generateSampleScreenshot,
   renderTransformedImage,
   scanQrMultiRegion,
   type CropRect,
@@ -64,6 +70,8 @@ interface UnifiedSafeStudioProps {
   trustedContacts: TrustedContact[];
   familyChallenge: FamilyChallengeConfig;
   sosNumbers: [string, string];
+  selectedSosPhone?: string;
+  onSelectSosPhone?: (phone: string) => void;
   latestScan: ScanResult | null;
   onScanComplete: (result: ScanResult) => void;
   onOpenEmergencyBrake: (scan: ScanResult) => void;
@@ -83,29 +91,6 @@ interface UnifiedSafeStudioProps {
   onAppendMessage: (msg: ChatMessage) => void;
 }
 
-const ALERT_STYLES = {
-  red: {
-    container: 'border-2 border-red-500 bg-red-50 text-red-950',
-    headerBar: 'bg-red-600 text-white',
-    badgeLabel: 'MỨC ĐỎ',
-    title: 'CẢNH BÁO ĐỎ: NGUY HIỂM',
-    Icon: ShieldAlert,
-  },
-  orange: {
-    container: 'border-2 border-orange-500 bg-orange-50 text-orange-950',
-    headerBar: 'bg-orange-500 text-white',
-    badgeLabel: 'MỨC CAM',
-    title: 'CẢNH BÁO CAM: ĐÁNG NGỜ',
-    Icon: AlertTriangle,
-  },
-  green: {
-    container: 'border-2 border-emerald-500 bg-emerald-50 text-emerald-950',
-    headerBar: 'bg-emerald-600 text-white',
-    badgeLabel: 'MỨC XANH',
-    title: 'CẢNH BÁO XANH: AN TOÀN',
-    Icon: ShieldCheck,
-  },
-} as const;
 
 const CHAT_ALERT_STYLES: Record<
   AlertLevel,
@@ -139,12 +124,6 @@ const CHAT_ALERT_STYLES: Record<
     Icon: ShieldCheck,
   },
 };
-
-const STARTER_QUESTIONS = [
-  'Có người gọi xưng công an bảo tôi ra tòa, tôi phải làm sao?',
-  'Làm sao biết ảnh chuyển khoản ngân hàng là thật hay giả?',
-  'Tôi lỡ bấm vào đường link lạ rồi thì cần làm gì ngay?',
-];
 
 function isConversationalQuestion(text: string): boolean {
   const lower = text.toLowerCase().trim();
@@ -194,6 +173,8 @@ export function UnifiedSafeStudio({
   trustedContacts,
   familyChallenge,
   sosNumbers,
+  selectedSosPhone = '',
+  onSelectSosPhone,
   latestScan,
   onScanComplete,
   onOpenEmergencyBrake,
@@ -222,13 +203,18 @@ export function UnifiedSafeStudio({
   const [enhanceContrast, setEnhanceContrast] = useState<boolean>(false);
   const [diagnostics, setDiagnostics] = useState<ImageDiagnostics | null>(null);
   const [qrResult, setQrResult] = useState<MultiRegionQrResult | null>(null);
-  const [sampleKind, setSampleKind] = useState<
-    'fake_qr_bank' | 'fake_receipt' | 'safe_carrier' | 'fake_vietqr_police' | null
-  >(null);
 
   // Selected bounding box & handoff state
   const [selectedEvidenceIdx, setSelectedEvidenceIdx] = useState<number | null>(null);
   const [copiedHandoff, setCopiedHandoff] = useState(false);
+  const [smsHandoffDone, setSmsHandoffDone] = useState(false);
+  const [zaloHandoffDone, setZaloHandoffDone] = useState(false);
+
+  useEffect(() => {
+    setSmsHandoffDone(false);
+    setZaloHandoffDone(false);
+    setCopiedHandoff(false);
+  }, [latestScan?.id]);
 
   // Unified text & Vietnamese voice input
   const [textInput, setTextInput] = useState(prefilledText);
@@ -375,7 +361,6 @@ export function UnifiedSafeStudio({
     }
     try {
       const dataUrl = await fileToDataUrl(blob);
-      setSampleKind(null);
       setRotation(0);
       setCenterCrop(false);
       setEnhanceContrast(false);
@@ -385,25 +370,11 @@ export function UnifiedSafeStudio({
     }
   }
 
-  async function handleLoadSample(
-    kind: 'fake_qr_bank' | 'fake_receipt' | 'safe_carrier' | 'fake_vietqr_police'
-  ) {
-    setErrorMessage('');
-    const dataUrl = await generateSampleScreenshot(kind);
-    if (!dataUrl) return;
-    setSampleKind(kind);
-    setRotation(0);
-    setCenterCrop(false);
-    setEnhanceContrast(false);
-    setOriginalDataUrl(dataUrl);
-  }
-
   function handleClearImage() {
     setOriginalDataUrl('');
     setPreviewDataUrl('');
     setDiagnostics(null);
     setQrResult(null);
-    setSampleKind(null);
     setRotation(0);
     setCenterCrop(false);
     setEnhanceContrast(false);
@@ -460,7 +431,6 @@ export function UnifiedSafeStudio({
           qrBbox: qrResult?.found ? qrResult.qrBbox : undefined,
           userContext: typedNote,
           trustedContacts,
-          sampleKind,
           imageWidth: diagnostics?.width,
           imageHeight: diagnostics?.height,
         }),
@@ -795,7 +765,7 @@ export function UnifiedSafeStudio({
       },
       {
         who: 'ai',
-        text: 'DỪNG LẠI NGAY CỤ ƠI! Đây là kịch bản giả danh công an đòi mã OTP và chuyển tiền sang tài khoản an toàn. Công an không bao giờ làm việc qua điện thoại hay yêu cầu chuyển tiền!',
+        text: 'DỪNG LẠI NGAY ÔNG/BÀ ƠI! Đây là kịch bản giả danh công an đòi mã OTP và chuyển tiền sang tài khoản an toàn. Công an không bao giờ làm việc qua điện thoại hay yêu cầu chuyển tiền!',
       },
     ]);
   }
@@ -812,25 +782,7 @@ export function UnifiedSafeStudio({
     }
   }
 
-  const activeAlertMeta = latestScan ? ALERT_STYLES[latestScan.alertLevel] : null;
-  const AlertIcon = activeAlertMeta?.Icon ?? ShieldCheck;
-  const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user') ?? null;
-  const lastModelMsg =
-    lastUserMsg
-      ? [...messages].reverse().find((m) => m.role === 'model' && m.id !== 'welcome-1') ?? null
-      : null;
-
-  const handoffText = latestScan
-    ? buildFamilyHandoffSummary(latestScan, senderName)
-    : lastUserMsg && lastModelMsg
-      ? buildChatHandoffSummary({
-          userText: lastUserMsg.text,
-          modelReply: lastModelMsg.text,
-          alertLevel: lastModelMsg.alertLevel ?? 'orange',
-          senderName,
-          createdAt: lastModelMsg.createdAt,
-        })
-      : '';
+  const handoffText = latestScan ? buildFamilyHandoffSummary(latestScan, senderName) : '';
 
   const liveCallHandoffText =
     liveCallRisk && liveTranscriptLog.length > 0
@@ -843,7 +795,9 @@ export function UnifiedSafeStudio({
         })
       : '';
 
-  const primarySos = sosNumbers.find((s) => s.trim().length > 0)?.trim() ?? '';
+  const callableSosOptions = collectCallableSosOptions(sosNumbers, trustedContacts);
+  const activeSosOption = resolveSelectedSosOption(callableSosOptions, selectedSosPhone);
+  const primarySos = activeSosOption?.phone ?? '';
 
   return (
     <div className="grid gap-6 lg:grid-cols-12">
@@ -869,7 +823,7 @@ export function UnifiedSafeStudio({
         </div>
 
         {/* Conversation & Quick Answer Thread */}
-        <div className="mt-4 max-h-[360px] min-h-[160px] flex-1 space-y-3.5 overflow-y-auto pr-1">
+        <div className="mt-4 max-h-[540px] min-h-[180px] flex-1 space-y-3.5 overflow-y-auto pr-1">
           {messages.map((msg) => {
             if (msg.role === 'user') {
               return (
@@ -943,20 +897,6 @@ export function UnifiedSafeStudio({
             </div>
           )}
           <div ref={threadEndRef} />
-        </div>
-
-        {/* Starter Quick Questions */}
-        <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
-          {STARTER_QUESTIONS.map((q) => (
-            <button
-              key={q}
-              type="button"
-              onClick={() => void handleUnifiedTextSubmit(q, true)}
-              className="min-h-[42px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-left text-sm font-medium text-slate-800 transition-colors hover:bg-slate-100"
-            >
-              {q}
-            </button>
-          ))}
         </div>
 
         {/* Unified Composer Box: Text + Mic + Image + QR + Submit */}
@@ -1175,199 +1115,13 @@ export function UnifiedSafeStudio({
           </p>
         </div>
 
-        {/* Sample Images */}
-        <div className="mt-4 border-t border-slate-100 pt-4">
-          <p className="text-sm font-bold text-slate-700">Hoặc bấm thử ảnh mẫu có sẵn:</p>
-          <div className="mt-2 grid gap-2 sm:grid-cols-2">
-            <button
-              type="button"
-              onClick={() => handleLoadSample('fake_qr_bank')}
-              className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left text-sm font-semibold text-slate-800 transition-colors hover:border-slate-300 hover:bg-slate-100"
-            >
-              Mẫu 1: Cảnh báo ngân hàng + QR giả
-            </button>
-            <button
-              type="button"
-              onClick={() => handleLoadSample('fake_vietqr_police')}
-              className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left text-sm font-semibold text-slate-800 transition-colors hover:border-slate-300 hover:bg-slate-100"
-            >
-              Mẫu 2: Lệnh Công an + VietQR giả
-            </button>
-            <button
-              type="button"
-              onClick={() => handleLoadSample('fake_receipt')}
-              className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left text-sm font-semibold text-slate-800 transition-colors hover:border-slate-300 hover:bg-slate-100"
-            >
-              Mẫu 3: Biên lai yêu cầu nạp phí
-            </button>
-            <button
-              type="button"
-              onClick={() => handleLoadSample('safe_carrier')}
-              className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left text-sm font-semibold text-slate-800 transition-colors hover:border-slate-300 hover:bg-slate-100"
-            >
-              Mẫu 4: Tin khuyến mãi VinaPhone
-            </button>
-          </div>
-        </div>
-      </section>
+        {latestScan && (
+          <details className="mt-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+            <summary className="cursor-pointer text-sm font-bold text-[#0F294A]">
+              Xử lý khẩn cấp, gửi con cháu &amp; xem chi tiết kỹ thuật
+            </summary>
 
-      {/* Right Column: Detailed Verdict + Call Shield + Collapsed Extra Tools */}
-      <div className="space-y-5 lg:col-span-5">
-        {/* 1. Detailed Check Result Card */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-          <h2 className="text-xl font-bold text-[#0F294A]">Kết quả kiểm tra</h2>
-
-          {isBusy ? (
-            <div className="mt-4 flex flex-col items-center justify-center rounded-2xl bg-slate-50 p-8 text-center">
-              <Loader2 className="h-9 w-9 animate-spin text-blue-700" aria-hidden="true" />
-              <p className="mt-3 text-base font-semibold text-slate-900">
-                Cháu đang phân tích dấu hiệu giả mạo...
-              </p>
-            </div>
-          ) : !latestScan || !activeAlertMeta ? (
-            <div className="mt-4 space-y-3 rounded-2xl bg-slate-50/80 p-4">
-              <p className="text-base font-bold text-slate-900">SafeAI báo rõ bằng 3 màu dễ nhìn:</p>
-              <div className="space-y-2 text-sm sm:text-base">
-                <div className="flex items-center gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-red-950">
-                  <ShieldAlert className="h-5 w-5 shrink-0 text-red-600" aria-hidden="true" />
-                  <span>
-                    <strong className="font-bold">Đỏ · Nguy hiểm:</strong> Dừng ngay, không chuyển tiền hay đọc OTP.
-                  </span>
-                </div>
-                <div className="flex items-center gap-2.5 rounded-xl border border-orange-200 bg-orange-50 px-3.5 py-2.5 text-orange-950">
-                  <AlertTriangle className="h-5 w-5 shrink-0 text-orange-600" aria-hidden="true" />
-                  <span>
-                    <strong className="font-bold">Cam · Đáng ngờ:</strong> Chưa vội tin, nên gọi hỏi lại con cháu.
-                  </span>
-                </div>
-                <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-emerald-950">
-                  <ShieldCheck className="h-5 w-5 shrink-0 text-emerald-600" aria-hidden="true" />
-                  <span>
-                    <strong className="font-bold">Xanh · An toàn:</strong> Chưa thấy dấu hiệu giả mạo.
-                  </span>
-                </div>
-              </div>
-              {handoffText && (
-                <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50/75 p-3.5 text-left">
-                  <div className="flex items-center gap-2 text-[#0F294A]">
-                    <Share2 className="h-4 w-4 text-blue-700" aria-hidden="true" />
-                    <h3 className="text-sm font-bold">Gửi nội dung vừa hỏi nhờ con cháu xem giúp</h3>
-                  </div>
-                  <pre className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-xl border border-blue-200 bg-white p-3 font-sans text-xs leading-relaxed text-slate-800">
-                    {handoffText}
-                  </pre>
-                  <div className="mt-2.5 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyHandoff(handoffText)}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-blue-700 px-3.5 text-sm font-bold text-white hover:bg-blue-800"
-                    >
-                      {copiedHandoff ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                      <span>{copiedHandoff ? 'Đã sao chép!' : 'Sao chép gửi Zalo'}</span>
-                    </button>
-                    <a
-                      href={`sms:${primarySos}?body=${encodeURIComponent(handoffText)}`}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-bold text-slate-900 hover:bg-slate-50"
-                    >
-                      <MessageSquare className="h-4 w-4 text-blue-700" aria-hidden="true" />
-                      <span>{primarySos ? `Nhắn SMS (${primarySos})` : 'Nhắn tin SMS'}</span>
-                    </a>
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="mt-4 space-y-4">
-              <div className={`overflow-hidden rounded-2xl shadow-xs ${activeAlertMeta.container}`}>
-                <div className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 ${activeAlertMeta.headerBar}`}>
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <AlertIcon className="h-6 w-6 shrink-0" aria-hidden="true" />
-                    <div className="min-w-0">
-                      <p className="text-base font-extrabold tracking-tight">{activeAlertMeta.title}</p>
-                      <p className="text-xs font-medium text-white/90">{latestScan.scamType}</p>
-                    </div>
-                  </div>
-                  <span className="shrink-0 rounded-md border border-white/40 bg-black/15 px-2 py-0.5 text-xs font-extrabold tracking-wider">
-                    {activeAlertMeta.badgeLabel}
-                  </span>
-                </div>
-
-                <div className="p-4">
-                  <div
-                    className="mb-3 grid grid-cols-3 gap-1 rounded-lg bg-white/85 p-1 text-center text-xs font-bold"
-                    aria-label="Thang mức độ cảnh báo Đỏ, Cam, Xanh"
-                  >
-                    <div
-                      className={`rounded-md px-1 py-1 ${
-                        latestScan.alertLevel === 'red'
-                          ? 'bg-red-600 text-white shadow-xs'
-                          : 'text-red-700/65'
-                      }`}
-                    >
-                      Đỏ
-                    </div>
-                    <div
-                      className={`rounded-md px-1 py-1 ${
-                        latestScan.alertLevel === 'orange'
-                          ? 'bg-orange-500 text-white shadow-xs'
-                          : 'text-orange-700/65'
-                      }`}
-                    >
-                      Cam
-                    </div>
-                    <div
-                      className={`rounded-md px-1 py-1 ${
-                        latestScan.alertLevel === 'green'
-                          ? 'bg-emerald-600 text-white shadow-xs'
-                          : 'text-emerald-700/65'
-                      }`}
-                    >
-                      Xanh
-                    </div>
-                  </div>
-
-                  <p className="text-base font-semibold leading-relaxed">{latestScan.summary}</p>
-
-                  <div className="mt-3">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (isSpeaking) {
-                          onStopSpeaking();
-                        } else {
-                          onPrimeAudio();
-                          onSpeakText(latestScan.reply || latestScan.summary);
-                        }
-                      }}
-                      className={`inline-flex min-h-[44px] items-center gap-2 rounded-xl border px-4 text-sm font-bold transition-colors ${
-                        isSpeaking
-                          ? 'border-blue-700 bg-blue-700 text-white'
-                          : 'border-slate-300 bg-white text-slate-900 hover:bg-slate-50'
-                      }`}
-                    >
-                      {isSpeaking ? (
-                        <>
-                          <VolumeX className="h-4 w-4" aria-hidden="true" />
-                          <span>Dừng đọc</span>
-                        </>
-                      ) : (
-                        <>
-                          <Volume2 className="h-4 w-4 text-blue-700" aria-hidden="true" />
-                          <span>Nghe đọc lời khuyên</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {latestScan.impersonationWarning &&
-                latestScan.impersonationWarning.trim() !== latestScan.summary.trim() && (
-                  <div className="rounded-xl border-2 border-red-400 bg-red-50 p-3.5 text-sm font-semibold text-red-900">
-                    {latestScan.impersonationWarning}
-                  </div>
-                )}
-
+            <div className="mt-3 space-y-3 border-t border-slate-200 pt-3">
               {latestScan.familyChallengeTriggered && (
                 <div className="rounded-xl border-2 border-orange-400 bg-orange-50 p-3.5 text-orange-950">
                   <div className="flex items-start gap-2">
@@ -1386,23 +1140,12 @@ export function UnifiedSafeStudio({
                 </div>
               )}
 
-              {latestScan.actionSteps.length > 0 && (
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                  <h3 className="text-sm font-bold text-[#0F294A]">Ông/Bà cần làm gì ngay?</h3>
-                  <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-sm font-medium text-slate-900">
-                    {latestScan.actionSteps.map((step, idx) => (
-                      <li key={idx}>{step}</li>
-                    ))}
-                  </ol>
-                </div>
-              )}
-
               {latestScan.alertLevel !== 'green' && (
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-2 sm:flex-row">
                   <button
                     type="button"
                     onClick={() => onOpenEmergencyBrake(latestScan)}
-                    className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-base font-bold text-white hover:bg-red-700"
+                    className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700"
                   >
                     <Hand className="h-5 w-5 shrink-0" aria-hidden="true" />
                     <span>Dừng lại, xử lý từng bước</span>
@@ -1411,7 +1154,7 @@ export function UnifiedSafeStudio({
                     <button
                       type="button"
                       onClick={() => onOpenRecoveryWizard(latestScan)}
-                      className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border-2 border-red-600 bg-white px-4 py-2 text-base font-bold text-red-700 hover:bg-red-50"
+                      className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl border-2 border-red-600 bg-white px-4 py-2 text-sm font-bold text-red-700 hover:bg-red-50"
                     >
                       <AlertOctagon className="h-5 w-5 shrink-0" aria-hidden="true" />
                       <span>Tôi lỡ chuyển tiền / bấm link rồi</span>
@@ -1421,33 +1164,108 @@ export function UnifiedSafeStudio({
               )}
 
               <div className="rounded-xl border border-blue-200 bg-blue-50/75 p-3.5">
-                <div className="flex items-center justify-between gap-2 text-[#0F294A]">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[#0F294A]">
                   <div className="flex items-center gap-2">
                     <Share2 className="h-4 w-4 shrink-0 text-blue-700" aria-hidden="true" />
-                    <h3 className="text-sm font-bold">Gửi nhờ con cháu xem giúp (đầy đủ chi tiết vụ việc)</h3>
+                    <h3 className="text-sm font-bold">Gửi nhờ con cháu xem giúp (SMS + Zalo)</h3>
                   </div>
+                  {callableSosOptions.length >= 2 && activeSosOption && (
+                    <select
+                      aria-label="Chọn số người thân nhận tin nhắn SMS và Zalo"
+                      value={activeSosOption.phone}
+                      onChange={(e) => onSelectSosPhone?.(e.target.value)}
+                      className="min-h-[38px] rounded-xl border border-blue-200 bg-white px-3 text-xs font-bold text-slate-900"
+                    >
+                      {callableSosOptions.map((opt) => (
+                        <option key={opt.id} value={opt.phone}>
+                          {opt.label}: {opt.phone}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
                 <pre
                   aria-label="Nội dung tin nhắn SafeAI soạn sẵn gửi con cháu"
-                  className="mt-2.5 max-h-44 overflow-y-auto whitespace-pre-wrap rounded-xl border border-blue-200 bg-white p-3 font-sans text-xs leading-relaxed text-slate-800"
+                  className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-xl border border-blue-200 bg-white p-3 font-sans text-xs leading-relaxed text-slate-800"
                 >
                   {handoffText}
                 </pre>
-                <div className="mt-2.5 flex flex-wrap gap-2">
+
+                <div className="mt-2.5 rounded-xl border border-blue-200 bg-white p-2.5">
+                  <p className="text-xs font-bold text-slate-700">
+                    Gửi cả SMS và Zalo nhanh trong 2 bước{activeSosOption ? ` tới ${activeSosOption.label} (${activeSosOption.phone})` : ''}:
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <a
+                      href={buildSmsHref(primarySos, handoffText)}
+                      onClick={() => setSmsHandoffDone(true)}
+                      className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 text-sm font-bold transition-colors ${
+                        smsHandoffDone
+                          ? 'border-emerald-500 bg-emerald-50 text-emerald-900'
+                          : 'border-slate-300 bg-white text-slate-900 hover:bg-slate-50'
+                      }`}
+                    >
+                      {smsHandoffDone ? (
+                        <Check className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+                      ) : (
+                        <MessageSquare className="h-4 w-4 text-blue-700" aria-hidden="true" />
+                      )}
+                      <span>
+                        {smsHandoffDone
+                          ? 'Bước 1: Đã mở SMS ✓'
+                          : primarySos
+                            ? `Bước 1: Nhắn SMS (${primarySos})`
+                            : 'Bước 1: Nhắn tin SMS'}
+                      </span>
+                    </a>
+                    <a
+                      href={buildZaloChatUrl(primarySos)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => {
+                        setZaloHandoffDone(true);
+                        void handleCopyHandoff(handoffText);
+                      }}
+                      className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 text-sm font-bold text-white transition-colors ${
+                        zaloHandoffDone ? 'bg-emerald-700 hover:bg-emerald-800' : 'bg-blue-700 hover:bg-blue-800'
+                      }`}
+                    >
+                      {zaloHandoffDone ? (
+                        <Check className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                      )}
+                      <span>
+                        {zaloHandoffDone
+                          ? 'Bước 2: Đã copy & mở Zalo ✓'
+                          : primarySos
+                            ? `Bước 2: Copy & Mở Zalo (${primarySos})`
+                            : 'Bước 2: Copy & Mở Zalo'}
+                      </span>
+                    </a>
+                  </div>
+                  {(copiedHandoff || zaloHandoffDone) && (
+                    <p className="mt-1.5 text-xs font-semibold text-emerald-800" role="status">
+                      Đã sao chép nội dung — Ông/Bà chỉ cần bấm Dán (Paste) vào khung chat Zalo vừa mở rồi gửi.
+                    </p>
+                  )}
+                </div>
+
+                <div className="mt-2 flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => void handleCopyHandoff(handoffText)}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-blue-700 px-3.5 text-sm font-bold text-white hover:bg-blue-800"
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 hover:bg-slate-50"
                   >
-                    {copiedHandoff ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                    <span>{copiedHandoff ? 'Đã sao chép!' : 'Sao chép gửi Zalo'}</span>
+                    {copiedHandoff ? <Check className="h-3.5 w-3.5 text-emerald-700" /> : <Copy className="h-3.5 w-3.5" />}
+                    <span>{copiedHandoff ? 'Đã sao chép nội dung' : 'Chỉ sao chép nội dung'}</span>
                   </button>
                   <a
-                    href={`sms:${primarySos}?body=${encodeURIComponent(handoffText)}`}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-bold text-slate-900 hover:bg-slate-50"
+                    href={`mailto:?subject=${encodeURIComponent(`[SafeAI] Nhờ kiểm tra: ${latestScan.scamType}`)}&body=${encodeURIComponent(handoffText)}`}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 hover:bg-slate-50"
                   >
-                    <MessageSquare className="h-4 w-4 text-blue-700" aria-hidden="true" />
-                    <span>{primarySos ? `Nhắn SMS (${primarySos})` : 'Nhắn tin SMS'}</span>
+                    <Mail className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+                    <span>Gửi qua Email</span>
                   </a>
                 </div>
               </div>
@@ -1467,282 +1285,270 @@ export function UnifiedSafeStudio({
                 </div>
               )}
 
-              <details className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-                <summary className="cursor-pointer text-sm font-bold text-[#0F294A]">
-                  Xem chi tiết phân tích kỹ thuật (cho con cháu kiểm tra thêm)
-                </summary>
+              {latestScan.imagePreviewUrl &&
+                latestScan.visualEvidence.some((ev) => Boolean(ev.bbox)) && (
+                  <AnnotatedEvidenceOverlay
+                    imageUrl={latestScan.imagePreviewUrl}
+                    evidence={latestScan.visualEvidence}
+                    selectedIndex={selectedEvidenceIdx}
+                    onSelectIndex={setSelectedEvidenceIdx}
+                  />
+                )}
 
-                <div className="mt-3 space-y-3 border-t border-slate-200 pt-3">
-                  {latestScan.imagePreviewUrl &&
-                    latestScan.visualEvidence.some((ev) => Boolean(ev.bbox)) && (
-                      <AnnotatedEvidenceOverlay
-                        imageUrl={latestScan.imagePreviewUrl}
-                        evidence={latestScan.visualEvidence}
-                        selectedIndex={selectedEvidenceIdx}
-                        onSelectIndex={setSelectedEvidenceIdx}
-                      />
-                    )}
-
-                  {latestScan.vietQr && (
-                    <div className="rounded-xl border border-blue-300 bg-blue-50/75 p-3.5 text-slate-950">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <Building2 className="h-4 w-4 shrink-0 text-blue-700" aria-hidden="true" />
-                          <h3 className="text-sm font-bold text-[#0F294A]">
-                            Thông tin tài khoản trong mã VietQR
-                          </h3>
-                        </div>
-                        <span
-                          className={`rounded-md px-2 py-0.5 text-xs font-bold ${
-                            latestScan.vietQr.crcValid
-                              ? 'bg-emerald-600 text-white'
-                              : 'bg-orange-500 text-white'
-                          }`}
-                        >
-                          {latestScan.vietQr.crcValid ? 'Mã CRC-16 hợp lệ' : 'CRC-16 không khớp'}
-                        </span>
-                      </div>
-                      <dl className="mt-2.5 grid gap-2 text-sm sm:grid-cols-2">
-                        <div className="rounded-lg bg-white px-3 py-2">
-                          <dt className="text-xs font-semibold text-slate-500">Ngân hàng nhận</dt>
-                          <dd className="font-bold text-slate-900">
-                            {latestScan.vietQr.bankShortName} (BIN {latestScan.vietQr.bankBin || '—'})
-                          </dd>
-                        </div>
-                        <div className="rounded-lg bg-white px-3 py-2">
-                          <dt className="text-xs font-semibold text-slate-500">Số tài khoản nhận</dt>
-                          <dd className="font-mono font-bold tabular-nums text-slate-900">
-                            {latestScan.vietQr.accountNumber || 'Chưa rõ'}
-                          </dd>
-                        </div>
-                        {latestScan.vietQr.amountFormatted && (
-                          <div className="rounded-lg bg-white px-3 py-2">
-                            <dt className="text-xs font-semibold text-slate-500">Số tiền cài sẵn</dt>
-                            <dd className="font-bold tabular-nums text-red-700">
-                              {latestScan.vietQr.amountFormatted}
-                            </dd>
-                          </div>
-                        )}
-                        {latestScan.vietQr.purpose && (
-                          <div className="rounded-lg bg-white px-3 py-2">
-                            <dt className="text-xs font-semibold text-slate-500">Nội dung chuyển khoản</dt>
-                            <dd className="font-medium text-slate-900">{latestScan.vietQr.purpose}</dd>
-                          </div>
-                        )}
-                      </dl>
+              {latestScan.vietQr && (
+                <div className="rounded-xl border border-blue-300 bg-blue-50/75 p-3.5 text-slate-950">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Building2 className="h-4 w-4 shrink-0 text-blue-700" aria-hidden="true" />
+                      <h3 className="text-sm font-bold text-[#0F294A]">
+                        Thông tin tài khoản trong mã VietQR
+                      </h3>
                     </div>
-                  )}
-
-                  {latestScan.receiptForensics?.isReceiptLike && (
-                    <div
-                      className={`rounded-xl border p-3.5 ${
-                        latestScan.receiptForensics.anomalies.length > 0
-                          ? 'border-red-300 bg-red-50 text-red-950'
-                          : 'border-emerald-300 bg-emerald-50 text-emerald-950'
+                    <span
+                      className={`rounded-md px-2 py-0.5 text-xs font-bold ${
+                        latestScan.vietQr.crcValid
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-orange-500 text-white'
                       }`}
                     >
-                      <div className="flex items-center gap-2">
-                        <FileSearch className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        <h3 className="text-sm font-bold">
-                          Kiểm tra biên lai ngân hàng
-                          {latestScan.receiptForensics.detectedBank
-                            ? ` (${latestScan.receiptForensics.detectedBank})`
-                            : ''}
-                        </h3>
-                      </div>
-                      {latestScan.receiptForensics.anomalies.length > 0 ? (
-                        <ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm">
-                          {latestScan.receiptForensics.anomalies.map((anom, i) => (
-                            <li key={i}>{anom}</li>
-                          ))}
-                        </ul>
-                      ) : (
-                        <p className="mt-1 text-sm">
-                          Chưa thấy mâu thuẫn rõ rệt về chữ viết, nhưng vẫn cần kiểm tra biến động số dư trong ứng dụng ngân hàng.
-                        </p>
-                      )}
-                    </div>
-                  )}
-
-                  {latestScan.visualEvidence.length > 0 && (
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-900">Các dấu hiệu chi tiết đã phát hiện</h3>
-                      <div className="mt-2 space-y-2">
-                        {latestScan.visualEvidence.map((ev, idx) => {
-                          const isSelected = selectedEvidenceIdx === idx;
-                          const severityStyle =
-                            ev.severity === 'high'
-                              ? {
-                                  border: 'border-red-300 bg-red-50/70',
-                                  tag: 'bg-red-600 text-white',
-                                  marker: 'bg-red-600 text-white',
-                                  label: 'Rủi ro cao · Đỏ',
-                                }
-                              : ev.severity === 'medium'
-                                ? {
-                                    border: 'border-orange-300 bg-orange-50/70',
-                                    tag: 'bg-orange-500 text-white',
-                                    marker: 'bg-orange-500 text-white',
-                                    label: 'Cần lưu ý · Cam',
-                                  }
-                                : {
-                                    border: 'border-emerald-300 bg-emerald-50/70',
-                                    tag: 'bg-emerald-600 text-white',
-                                    marker: 'bg-emerald-600 text-white',
-                                    label: 'Thông tin · Xanh',
-                                  };
-                          return (
-                            <button
-                              key={idx}
-                              type="button"
-                              onClick={() =>
-                                ev.bbox ? setSelectedEvidenceIdx(isSelected ? null : idx) : undefined
-                              }
-                              className={`block w-full rounded-xl border px-3 py-2.5 text-left transition-colors ${
-                                severityStyle.border
-                              } ${isSelected ? 'ring-2 ring-blue-600' : 'hover:brightness-98'}`}
-                            >
-                              <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-slate-900">
-                                {ev.bbox && (
-                                  <span
-                                    className={`inline-flex h-5 min-w-[22px] items-center justify-center rounded px-1.5 text-xs font-bold tabular-nums ${severityStyle.marker}`}
-                                  >
-                                    {idx + 1}
-                                  </span>
-                                )}
-                                <span>{ev.category}</span>
-                                <span
-                                  className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-bold ${severityStyle.tag}`}
-                                >
-                                  {severityStyle.label}
-                                </span>
-                              </div>
-                              <p className="mt-1 text-sm text-slate-800">{ev.finding}</p>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {(latestScan.extractedEntities.urls.length > 0 ||
-                    latestScan.extractedEntities.phones.length > 0 ||
-                    latestScan.extractedEntities.bankAccounts.length > 0 ||
-                    latestScan.extractedEntities.qrPayload) && (
-                    <div className="space-y-2 text-sm">
-                      <h3 className="text-sm font-bold text-slate-900">Link &amp; số điện thoại trích xuất</h3>
-                      {latestScan.extractedEntities.qrPayload && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2">
-                          <span className="font-mono text-xs break-all text-slate-800">
-                            QR: {latestScan.extractedEntities.qrPayload}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => onLookupEntity(latestScan.extractedEntities.qrPayload)}
-                            className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-blue-700 hover:bg-blue-50"
-                          >
-                            <SearchCheck className="h-4 w-4" />
-                            <span>Tra cứu QR</span>
-                          </button>
-                        </div>
-                      )}
-
-                      {latestScan.extractedEntities.urls.map((url) => {
-                        const flags = isShortenedOrApkUrl(url);
-                        return (
-                          <div
-                            key={url}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2"
-                          >
-                            <span className="font-mono text-xs break-all text-slate-800">
-                              Link: {url}
-                              {flags.isApkOrBinary && (
-                                <span className="ml-1.5 font-sans font-bold text-red-700">
-                                  (Cảnh báo tệp .APK)
-                                </span>
-                              )}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => onLookupEntity(url)}
-                              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-blue-700 hover:bg-blue-50"
-                            >
-                              <SearchCheck className="h-4 w-4" />
-                              <span>Tra cứu link</span>
-                            </button>
-                          </div>
-                        );
-                      })}
-
-                      {latestScan.extractedEntities.phones.map((phone) => (
-                        <div
-                          key={phone}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2"
-                        >
-                          <span className="font-mono text-xs tabular-nums text-slate-800">SĐT: {phone}</span>
-                          <button
-                            type="button"
-                            onClick={() => onLookupEntity(phone)}
-                            className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-blue-700 hover:bg-blue-50"
-                          >
-                            <SearchCheck className="h-4 w-4" />
-                            <span>Tra cứu số</span>
-                          </button>
-                        </div>
-                      ))}
-
-                      {latestScan.extractedEntities.bankAccounts.length > 0 && (
-                        <p className="px-1 text-slate-800">
-                          Số tài khoản phát hiện:{' '}
-                          <span className="font-mono font-semibold tabular-nums">
-                            {latestScan.extractedEntities.bankAccounts.join(', ')}
-                          </span>
-                        </p>
-                      )}
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={autoSpeak}
-                      onClick={() => onToggleAutoSpeak(!autoSpeak)}
-                      className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-3 text-xs font-semibold transition-colors ${
-                        autoSpeak
-                          ? 'border-blue-200 bg-blue-50 text-blue-900'
-                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                      }`}
-                    >
-                      <span>Tự động đọc kết quả: {autoSpeak ? 'Đang bật' : 'Đang tắt'}</span>
-                    </button>
-                    <a
-                      href={`mailto:?subject=${encodeURIComponent(`[SafeAI] Nhờ kiểm tra: ${latestScan.scamType}`)}&body=${encodeURIComponent(handoffText)}`}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50"
-                    >
-                      <Mail className="h-4 w-4 text-blue-700" aria-hidden="true" />
-                      <span>Gửi qua Email</span>
-                    </a>
+                      {latestScan.vietQr.crcValid ? 'Mã CRC-16 hợp lệ' : 'CRC-16 không khớp'}
+                    </span>
                   </div>
-
-                  {latestScan.extractedText && (
-                    <div>
-                      <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-                        <FileText className="h-4 w-4" aria-hidden="true" />
-                        <span>Toàn bộ chữ trích xuất</span>
-                      </p>
-                      <pre className="mt-1.5 whitespace-pre-wrap rounded-xl bg-white p-3 font-mono text-xs leading-relaxed text-slate-700">
-                        {latestScan.extractedText}
-                      </pre>
+                  <dl className="mt-2.5 grid gap-2 text-sm sm:grid-cols-2">
+                    <div className="rounded-lg bg-white px-3 py-2">
+                      <dt className="text-xs font-semibold text-slate-500">Ngân hàng nhận</dt>
+                      <dd className="font-bold text-slate-900">
+                        {latestScan.vietQr.bankShortName} (BIN {latestScan.vietQr.bankBin || '—'})
+                      </dd>
                     </div>
+                    <div className="rounded-lg bg-white px-3 py-2">
+                      <dt className="text-xs font-semibold text-slate-500">Số tài khoản nhận</dt>
+                      <dd className="font-mono font-bold tabular-nums text-slate-900">
+                        {latestScan.vietQr.accountNumber || 'Chưa rõ'}
+                      </dd>
+                    </div>
+                    {latestScan.vietQr.amountFormatted && (
+                      <div className="rounded-lg bg-white px-3 py-2">
+                        <dt className="text-xs font-semibold text-slate-500">Số tiền cài sẵn</dt>
+                        <dd className="font-bold tabular-nums text-red-700">
+                          {latestScan.vietQr.amountFormatted}
+                        </dd>
+                      </div>
+                    )}
+                    {latestScan.vietQr.purpose && (
+                      <div className="rounded-lg bg-white px-3 py-2">
+                        <dt className="text-xs font-semibold text-slate-500">Nội dung chuyển khoản</dt>
+                        <dd className="font-medium text-slate-900">{latestScan.vietQr.purpose}</dd>
+                      </div>
+                    )}
+                  </dl>
+                </div>
+              )}
+
+              {latestScan.receiptForensics?.isReceiptLike && (
+                <div
+                  className={`rounded-xl border p-3.5 ${
+                    latestScan.receiptForensics.anomalies.length > 0
+                      ? 'border-red-300 bg-red-50 text-red-950'
+                      : 'border-emerald-300 bg-emerald-50 text-emerald-950'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <FileSearch className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <h3 className="text-sm font-bold">
+                      Kiểm tra biên lai ngân hàng
+                      {latestScan.receiptForensics.detectedBank
+                        ? ` (${latestScan.receiptForensics.detectedBank})`
+                        : ''}
+                    </h3>
+                  </div>
+                  {latestScan.receiptForensics.anomalies.length > 0 ? (
+                    <ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm">
+                      {latestScan.receiptForensics.anomalies.map((anom, i) => (
+                        <li key={i}>{anom}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-1 text-sm">
+                      Chưa thấy mâu thuẫn rõ rệt về chữ viết, nhưng vẫn cần kiểm tra biến động số dư trong ứng dụng ngân hàng.
+                    </p>
                   )}
                 </div>
-              </details>
-            </div>
-          )}
-        </section>
+              )}
 
-        {/* 2. Live Call Risk Shield */}
+              {latestScan.visualEvidence.length > 0 && (
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Các dấu hiệu chi tiết đã phát hiện</h3>
+                  <div className="mt-2 space-y-2">
+                    {latestScan.visualEvidence.map((ev, idx) => {
+                      const isSelected = selectedEvidenceIdx === idx;
+                      const severityStyle =
+                        ev.severity === 'high'
+                          ? {
+                              border: 'border-red-300 bg-red-50/70',
+                              tag: 'bg-red-600 text-white',
+                              marker: 'bg-red-600 text-white',
+                              label: 'Rủi ro cao · Đỏ',
+                            }
+                          : ev.severity === 'medium'
+                            ? {
+                                border: 'border-orange-300 bg-orange-50/70',
+                                tag: 'bg-orange-500 text-white',
+                                marker: 'bg-orange-500 text-white',
+                                label: 'Cần lưu ý · Cam',
+                              }
+                            : {
+                                border: 'border-emerald-300 bg-emerald-50/70',
+                                tag: 'bg-emerald-600 text-white',
+                                marker: 'bg-emerald-600 text-white',
+                                label: 'Thông tin · Xanh',
+                              };
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() =>
+                            ev.bbox ? setSelectedEvidenceIdx(isSelected ? null : idx) : undefined
+                          }
+                          className={`block w-full rounded-xl border px-3 py-2.5 text-left transition-colors ${
+                            severityStyle.border
+                          } ${isSelected ? 'ring-2 ring-blue-600' : 'hover:brightness-98'}`}
+                        >
+                          <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-slate-900">
+                            {ev.bbox && (
+                              <span
+                                className={`inline-flex h-5 min-w-[22px] items-center justify-center rounded px-1.5 text-xs font-bold tabular-nums ${severityStyle.marker}`}
+                              >
+                                {idx + 1}
+                              </span>
+                            )}
+                            <span>{ev.category}</span>
+                            <span
+                              className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-bold ${severityStyle.tag}`}
+                            >
+                              {severityStyle.label}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-sm text-slate-800">{ev.finding}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {(latestScan.extractedEntities.urls.length > 0 ||
+                latestScan.extractedEntities.phones.length > 0 ||
+                latestScan.extractedEntities.bankAccounts.length > 0 ||
+                latestScan.extractedEntities.qrPayload) && (
+                <div className="space-y-2 text-sm">
+                  <h3 className="text-sm font-bold text-slate-900">Link &amp; số điện thoại trích xuất</h3>
+                  {latestScan.extractedEntities.qrPayload && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2">
+                      <span className="font-mono text-xs break-all text-slate-800">
+                        QR: {latestScan.extractedEntities.qrPayload}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onLookupEntity(latestScan.extractedEntities.qrPayload)}
+                        className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+                      >
+                        <SearchCheck className="h-4 w-4" />
+                        <span>Tra cứu QR</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {latestScan.extractedEntities.urls.map((url) => {
+                    const flags = isShortenedOrApkUrl(url);
+                    return (
+                      <div
+                        key={url}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2"
+                      >
+                        <span className="font-mono text-xs break-all text-slate-800">
+                          Link: {url}
+                          {flags.isApkOrBinary && (
+                            <span className="ml-1.5 font-sans font-bold text-red-700">
+                              (Cảnh báo tệp .APK)
+                            </span>
+                          )}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onLookupEntity(url)}
+                          className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+                        >
+                          <SearchCheck className="h-4 w-4" />
+                          <span>Tra cứu link</span>
+                        </button>
+                      </div>
+                    );
+                  })}
+
+                  {latestScan.extractedEntities.phones.map((phone) => (
+                    <div
+                      key={phone}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2"
+                    >
+                      <span className="font-mono text-xs tabular-nums text-slate-800">SĐT: {phone}</span>
+                      <button
+                        type="button"
+                        onClick={() => onLookupEntity(phone)}
+                        className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+                      >
+                        <SearchCheck className="h-4 w-4" />
+                        <span>Tra cứu số</span>
+                      </button>
+                    </div>
+                  ))}
+
+                  {latestScan.extractedEntities.bankAccounts.length > 0 && (
+                    <p className="px-1 text-slate-800">
+                      Số tài khoản phát hiện:{' '}
+                      <span className="font-mono font-semibold tabular-nums">
+                        {latestScan.extractedEntities.bankAccounts.join(', ')}
+                      </span>
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={autoSpeak}
+                  onClick={() => onToggleAutoSpeak(!autoSpeak)}
+                  className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-3 text-xs font-semibold transition-colors ${
+                    autoSpeak
+                      ? 'border-blue-200 bg-blue-50 text-blue-900'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <span>Tự động đọc kết quả: {autoSpeak ? 'Đang bật' : 'Đang tắt'}</span>
+                </button>
+              </div>
+
+              {latestScan.extractedText && (
+                <div>
+                  <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+                    <FileText className="h-4 w-4" aria-hidden="true" />
+                    <span>Toàn bộ chữ trích xuất</span>
+                  </p>
+                  <pre className="mt-1.5 whitespace-pre-wrap rounded-xl bg-white p-3 font-mono text-xs leading-relaxed text-slate-700">
+                    {latestScan.extractedText}
+                  </pre>
+                </div>
+              )}
+            </div>
+          </details>
+        )}
+      </section>
+
+      {/* Right Column: Call Shield + Collapsed Extra Tools */}
+      <div className="space-y-5 lg:col-span-5">
+        {/* 1. Live Call Risk Shield */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
@@ -1846,28 +1652,78 @@ export function UnifiedSafeStudio({
                     </ul>
                   )}
                   {liveCallRisk.level !== 'green' && (
-                    <div className="mt-2.5 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onSpeakText(
-                            `${liveCallRisk.alertHeadline}. Cúp máy ngay lập tức, không đọc OTP và không chuyển tiền.`
-                          )
-                        }
-                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-white px-3 text-xs font-bold text-red-700 hover:bg-red-50"
-                      >
-                        <Volume2 className="h-4 w-4" aria-hidden="true" />
-                        <span>Phát loa cảnh báo cúp máy ngay</span>
-                      </button>
-                      {liveCallHandoffText && (
-                        <a
-                          href={`sms:${primarySos}?body=${encodeURIComponent(liveCallHandoffText)}`}
-                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-white/60 bg-red-800/60 px-3 text-xs font-bold text-white hover:bg-red-900"
-                        >
-                          <MessageSquare className="h-4 w-4" aria-hidden="true" />
-                          <span>Gửi nội dung cuộc gọi cho con cháu</span>
-                        </a>
+                    <div className="mt-2.5 space-y-2">
+                      {callableSosOptions.length >= 2 && activeSosOption && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label htmlFor="live-call-sos-select" className="text-xs font-bold text-white">
+                            Chọn người thân gọi SOS:
+                          </label>
+                          <select
+                            id="live-call-sos-select"
+                            value={activeSosOption.phone}
+                            onChange={(e) => onSelectSosPhone?.(e.target.value)}
+                            className="min-h-[38px] rounded-lg border border-white/50 bg-white px-2.5 text-xs font-bold text-slate-900"
+                          >
+                            {callableSosOptions.map((opt) => (
+                              <option key={opt.id} value={opt.phone}>
+                                {opt.label} — {opt.phone}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       )}
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onSpeakText(
+                              `${liveCallRisk.alertHeadline}. Cúp máy ngay lập tức, không đọc OTP và không chuyển tiền.`
+                            )
+                          }
+                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-white px-3 text-xs font-bold text-red-700 hover:bg-red-50"
+                        >
+                          <Volume2 className="h-4 w-4" aria-hidden="true" />
+                          <span>Phát loa cảnh báo cúp máy ngay</span>
+                        </button>
+                        {activeSosOption && (
+                          <a
+                            href={`tel:${activeSosOption.phone}`}
+                            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-white px-3 text-xs font-bold text-red-700 hover:bg-red-50"
+                          >
+                            <PhoneCall className="h-4 w-4" aria-hidden="true" />
+                            <span>Gọi {activeSosOption.label}: {activeSosOption.phone}</span>
+                          </a>
+                        )}
+                        {liveCallHandoffText && (
+                          <>
+                            <a
+                              href={buildSmsHref(primarySos, liveCallHandoffText)}
+                              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-white/60 bg-red-800/60 px-3 text-xs font-bold text-white hover:bg-red-900"
+                            >
+                              <MessageSquare className="h-4 w-4" aria-hidden="true" />
+                              <span>
+                                {activeSosOption
+                                  ? `Nhắn SMS cho ${activeSosOption.label}`
+                                  : 'Nhắn SMS cho con cháu'}
+                              </span>
+                            </a>
+                            <a
+                              href={buildZaloChatUrl(primarySos)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() => void handleCopyHandoff(liveCallHandoffText)}
+                              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-white/60 bg-blue-700 px-3 text-xs font-bold text-white hover:bg-blue-800"
+                            >
+                              <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                              <span>
+                                {activeSosOption
+                                  ? `Copy & Mở Zalo (${activeSosOption.label})`
+                                  : 'Copy & Mở Zalo'}
+                              </span>
+                            </a>
+                          </>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>

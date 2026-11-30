@@ -51,9 +51,9 @@ export const QR_GUIDE_STEPS: GuideStep[] = [
     stepNumber: 1,
     title: 'Bước 1: Quét đa vùng ảnh để đọc sạch mã QR bị nhỏ hoặc mờ',
     summary:
-      'Khi Cụ tải ảnh chụp màn hình Zalo hoặc biên lai, SafeAI tự động cắt và rà 6 vùng khác nhau (toàn ảnh, phần giữa, nửa dưới và phiên bản tăng độ tương phản) để không bỏ sót mã QR nhỏ nằm ở góc ảnh.',
+      'Khi Ông/Bà tải ảnh chụp màn hình Zalo hoặc biên lai, SafeAI tự động cắt và rà 6 vùng khác nhau (toàn ảnh, phần giữa, nửa dưới và phiên bản tăng độ tương phản) để không bỏ sót mã QR nhỏ nằm ở góc ảnh.',
     tipForSeniors:
-      'Nếu ảnh hơi mờ hoặc nghiêng, Cụ có thể bấm "Chỉnh sửa ảnh" rồi chọn "Xoay 90°", "Cắt vùng giữa" hoặc "Làm rõ chữ".',
+      'Nếu ảnh hơi mờ hoặc nghiêng, Ông/Bà có thể bấm "Chỉnh sửa ảnh" rồi chọn "Xoay 90°", "Cắt vùng giữa" hoặc "Làm rõ chữ".',
   },
   {
     stepNumber: 2,
@@ -69,7 +69,7 @@ export const QR_GUIDE_STEPS: GuideStep[] = [
     summary:
       'Cuối cùng, SafeAI kết hợp nội dung chữ trên ảnh, đích đến mã QR và Danh bạ tin cậy / Danh sách chặn của gia đình để gắn nhãn Đỏ (Nguy hiểm), Cam (Cần kiểm tra kỹ) hoặc Xanh (An toàn) và đọc to kết quả bằng tiếng Việt.',
     tipForSeniors:
-      'Thấy MỨC ĐỎ hoặc MỨC CAM, Cụ tuyệt đối không quét chuyển tiền trên app ngân hàng mà bấm gửi ngay cho con cháu kiểm tra.',
+      'Thấy MỨC ĐỎ hoặc MỨC CAM, Ông/Bà tuyệt đối không quét chuyển tiền trên app ngân hàng mà bấm gửi ngay cho con cháu kiểm tra.',
   },
 ];
 
@@ -78,9 +78,9 @@ export const VOICE_GUIDE_STEPS: GuideStep[] = [
     stepNumber: 1,
     title: 'Bước 1: Lắng nghe giọng nói tiếng Việt qua Micro thiết bị',
     summary:
-      'SafeAI chuyển lời nói tiếng Việt thành chữ theo hai cách: dùng bộ nhận diện tiếng Việt trực tiếp của trình duyệt (Chrome/Edge) ngay trên máy, hoặc ghi âm gửi bộ chép lời dự phòng. Để nhận diện chuẩn, Cụ hãy mở trang ở tab trình duyệt riêng (HTTPS) và cho phép quyền Micro.',
+      'SafeAI chuyển lời nói tiếng Việt thành chữ theo hai cách: dùng bộ nhận diện tiếng Việt trực tiếp của trình duyệt (Chrome/Edge) ngay trên máy, hoặc ghi âm gửi bộ chép lời dự phòng. Để nhận diện chuẩn, Ông/Bà hãy mở trang ở tab trình duyệt riêng (HTTPS) và cho phép quyền Micro.',
     tipForSeniors:
-      'Khi nhận cuộc gọi đáng nghi, Cụ bật loa ngoài điện thoại rồi đặt gần máy đang mở SafeAI, hoặc bấm "Lá chắn cuộc gọi lạ" → "Bắt đầu nghe & bảo vệ cuộc gọi".',
+      'Khi nhận cuộc gọi đáng nghi, Ông/Bà bật loa ngoài điện thoại rồi đặt gần máy đang mở SafeAI, hoặc bấm "Lá chắn cuộc gọi lạ" → "Bắt đầu nghe & bảo vệ cuộc gọi".',
   },
   {
     stepNumber: 2,
@@ -96,7 +96,7 @@ export const VOICE_GUIDE_STEPS: GuideStep[] = [
     summary:
       'Khi phát hiện kịch bản lừa đảo, SafeAI đổi khung cảnh báo sang MỨC ĐỎ, rung cảnh báo (trên điện thoại hỗ trợ), hiện nút phát loa nhắc Cúp máy ngay, và gửi nội dung cuộc gọi về cho Con/Cháu.',
     tipForSeniors:
-      'Nếu không tiện dùng micro, Cụ vẫn có thể bấm nút "Nghe thử kịch bản giả danh" hoặc tải file ghi âm (.mp3, .wav) ở mục bên dưới.',
+      'Nếu không tiện dùng micro, Ông/Bà vẫn có thể bấm nút "Nghe thử kịch bản giả danh" hoặc tải file ghi âm (.mp3, .wav) ở mục bên dưới.',
   },
 ];
 
@@ -111,11 +111,11 @@ export const SOS_FAMILY_GUIDE_STEPS: GuideStep[] = [
   },
   {
     stepNumber: 2,
-    title: 'Bước 2: Bấm nút đỏ "SOS Khẩn cấp" ở góc dưới khi hoảng hoặc bị hù dọa',
+    title: 'Bước 2: Bấm nút đỏ "SOS" trên thanh trên cùng để gọi người thân',
     summary:
-      'Nút đỏ "SOS Khẩn cấp" luôn nổi ở góc dưới bên phải màn hình. Khi bấm vào, SafeAI bật "Khóa bình tĩnh 60 giây" giúp Ông/Bà hít thở chậm lại, kèm danh sách việc cần làm và nút gọi thẳng người thân hoặc Công an 113.',
+      'Nút đỏ "SOS Khẩn cấp" luôn hiển thị ở góc trên bên phải thanh điều hướng. Nếu lưu 1 số, bấm nút này sẽ gọi thẳng ngay tới người thân; nếu lưu từ 2 số trở lên, máy sẽ hiện bảng lựa chọn số điện thoại người thân để gọi ngay và báo động sang máy con cháu.',
     tipForSeniors:
-      'Kẻ gian luôn hù dọa "khóa tài khoản trong vài phút" để Ông/Bà mất bình tĩnh. Hãy cúp máy, uống ngụm nước và bấm SOS gọi con cháu ngay.',
+      'Kẻ gian luôn hù dọa "khóa tài khoản trong vài phút" để Ông/Bà mất bình tĩnh. Hãy cúp máy, uống ngụm nước và bấm SOS gọi thẳng con cháu ngay.',
   },
   {
     stepNumber: 3,
@@ -217,7 +217,7 @@ export function inspectGuideQrSample(sample: GuideQrSample): GuideQrInspectionRe
             ? 'Cảnh báo CAM: Cần đối chiếu kỹ trước khi chuyển'
             : 'Mức XANH: Mã VietQR hợp lệ',
       explanation:
-        'SafeAI đã tách từng thẻ chuẩn EMVCo/NAPAS bên trong chuỗi QR để cho Cụ thấy tiền thực sự sẽ đi về ngân hàng và số tài khoản nào.',
+        'SafeAI đã tách từng thẻ chuẩn EMVCo/NAPAS bên trong chuỗi QR để cho Ông/Bà thấy tiền thực sự sẽ đi về ngân hàng và số tài khoản nào.',
       vietQr: parsed,
       tagBreakdown: [
         { tag: 'Thẻ 00', meaning: 'Chuẩn định dạng', value: 'EMVCo VietQR v01' },
@@ -264,7 +264,7 @@ export function inspectGuideQrSample(sample: GuideQrSample): GuideQrInspectionRe
           ? 'Mức XANH: QR dẫn tới trang web chính thức'
           : 'Cảnh báo CAM: QR dẫn tới đường link chưa xác thực',
     explanation:
-      'Mã QR này không phải mã chuyển khoản ngân hàng mà là một đường link web. SafeAI kiểm tra tên miền thật và đuôi tệp (.apk) trước khi Cụ bấm vào.',
+      'Mã QR này không phải mã chuyển khoản ngân hàng mà là một đường link web. SafeAI kiểm tra tên miền thật và đuôi tệp (.apk) trước khi Ông/Bà bấm vào.',
     vietQr: null,
     tagBreakdown: [
       { tag: 'Địa chỉ đích', meaning: 'Tên miền thực tế trong QR', value: urlEval.hostname || sample.payload },
@@ -318,7 +318,7 @@ export function inspectGuideVoiceSample(sample: GuideVoiceSample): GuideVoiceIns
       headline: callRisk.alertHeadline,
       matchedKeywords: callRisk.matchedTriggers,
       advice:
-        'Lá chắn cuộc gọi đã bắt được từ khóa nguy hiểm ngay lập tức: Cụ hãy cúp máy ngay, không đọc OTP và gọi lại cho con cháu bằng số cũ.',
+        'Lá chắn cuộc gọi đã bắt được từ khóa nguy hiểm ngay lập tức: Ông/Bà hãy cúp máy ngay, không đọc OTP và gọi lại cho con cháu bằng số cũ.',
     };
   }
 

@@ -94,7 +94,7 @@ test('buildFamilyHandoffSummary includes userContext, VietQR, bankAccounts, and 
 test('buildChatHandoffSummary and buildLiveCallHandoffSummary preserve full question/transcript context', () => {
   const chatDraft = buildChatHandoffSummary({
     userText: 'Có số 0987654321 xưng bên điện lực dọa cắt điện nếu không đọc OTP',
-    modelReply: 'Đây là thủ đoạn lừa đảo giả danh điện lực. Cụ không đọc OTP.',
+    modelReply: 'Đây là thủ đoạn lừa đảo giả danh điện lực. Ông/Bà không đọc OTP.',
     alertLevel: 'red',
     senderName: 'Ông Hùng',
     createdAt: '2026-11-19T07:36:00.000Z',

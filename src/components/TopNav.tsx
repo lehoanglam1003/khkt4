@@ -6,7 +6,9 @@ export type AppTab = 'scan' | 'lookup' | 'diary';
 interface TopNavProps {
   activeTab: AppTab;
   onSelectTab: (tab: AppTab) => void;
-  onTriggerSos: () => void;
+  onTriggerSos: (options?: { openModalOnly?: boolean; directCall?: boolean }) => void;
+  primarySosNumber?: string;
+  callableSosCount?: number;
   diaryCount: number;
   currentUser: UserAccount;
   onLogout: () => void;
@@ -24,6 +26,8 @@ export function TopNav({
   activeTab,
   onSelectTab,
   onTriggerSos,
+  primarySosNumber = '',
+  callableSosCount = 0,
   diaryCount,
   currentUser,
   onOpenSettings,
@@ -88,15 +92,39 @@ export function TopNav({
               <Settings className="h-4 w-4 shrink-0 text-slate-700" aria-hidden="true" />
               <span className="hidden sm:inline">Cài đặt</span>
             </button>
-            <button
-              type="button"
-              onClick={onTriggerSos}
-              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-red-600 px-3.5 text-sm font-bold text-white transition-colors hover:bg-red-700 sm:px-4"
-            >
-              <PhoneCall className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>SOS</span>
-              <span className="hidden sm:inline">Khẩn cấp</span>
-            </button>
+            {callableSosCount === 1 && primarySosNumber ? (
+              <a
+                href={`tel:${primarySosNumber}`}
+                onClick={() => onTriggerSos({ directCall: true })}
+                aria-label={`SOS Khẩn cấp — Gọi thẳng người thân ${primarySosNumber}`}
+                title={`Gọi thẳng người thân: ${primarySosNumber}`}
+                className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-red-600 px-3.5 text-sm font-bold text-white transition-colors hover:bg-red-700 sm:px-4"
+              >
+                <PhoneCall className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>SOS</span>
+                <span className="hidden sm:inline">Khẩn cấp</span>
+              </a>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onTriggerSos()}
+                aria-label={
+                  callableSosCount >= 2
+                    ? 'SOS Khẩn cấp — Chọn số người thân để gọi'
+                    : 'SOS Khẩn cấp'
+                }
+                title={
+                  callableSosCount >= 2
+                    ? 'Bấm để chọn số điện thoại người thân gọi khẩn cấp'
+                    : 'Mở bảng SOS khẩn cấp'
+                }
+                className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-red-600 px-3.5 text-sm font-bold text-white transition-colors hover:bg-red-700 sm:px-4"
+              >
+                <PhoneCall className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>SOS</span>
+                <span className="hidden sm:inline">Khẩn cấp</span>
+              </button>
+            )}
           </div>
         </div>
       </header>

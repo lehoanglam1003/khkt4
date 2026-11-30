@@ -321,7 +321,7 @@ export function evaluateVietQrRisk(
 
   if (matchesBlocked) {
     alertLevel = 'red';
-    warnings.push(`Số tài khoản nhận tiền (${info.accountNumber}) nằm trong DANH SÁCH ĐEN của Cụ.`);
+    warnings.push(`Số tài khoản nhận tiền (${info.accountNumber}) nằm trong DANH SÁCH ĐEN của Ông/Bà.`);
   }
 
   if (officialClaim && info.isPersonalAccount) {
@@ -339,7 +339,7 @@ export function evaluateVietQrRisk(
   if (!matchesTrusted && alertLevel === 'green') {
     alertLevel = 'orange';
     warnings.push(
-      `Tài khoản nhận (${info.bankShortName} · ${info.accountNumber || 'không rõ STK'}) chưa nằm trong Danh bạ đáng tin của Cụ — hãy kiểm tra đúng tên chủ tài khoản trên app ngân hàng trước khi bấm xác nhận.`
+      `Tài khoản nhận (${info.bankShortName} · ${info.accountNumber || 'không rõ STK'}) chưa nằm trong Danh bạ đáng tin của Ông/Bà — hãy kiểm tra đúng tên chủ tài khoản trên app ngân hàng trước khi bấm xác nhận.`
     );
   }
 

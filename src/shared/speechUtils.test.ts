@@ -8,7 +8,7 @@ import {
 
 test('splitVietnameseSpeechChunks splits long Vietnamese paragraphs cleanly under maxLen', () => {
   const longText =
-    'Cảnh báo Đỏ: Đây là tin nhắn giả mạo ngân hàng yêu cầu nhập mã OTP khẩn cấp. Cụ tuyệt đối không bấm vào đường link lạ, không chuyển tiền và hãy gọi ngay cho con cháu để kiểm tra lại thông tin này nhé!';
+    'Cảnh báo Đỏ: Đây là tin nhắn giả mạo ngân hàng yêu cầu nhập mã OTP khẩn cấp. Ông/Bà tuyệt đối không bấm vào đường link lạ, không chuyển tiền và hãy gọi ngay cho con cháu để kiểm tra lại thông tin này nhé!';
   const chunks = splitVietnameseSpeechChunks(longText, 90);
   assert.ok(chunks.length >= 2);
   for (const c of chunks) {

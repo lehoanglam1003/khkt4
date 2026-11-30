@@ -110,7 +110,7 @@ export function PWAInstallButton({ compact = false }: PWAInstallButtonProps) {
               <ol className="mt-4 list-decimal space-y-2.5 pl-5 text-base text-slate-800">
                 <li>Trên Chrome/Edge điện thoại, bấm menu <strong>⋮ (3 chấm)</strong> ở góc trên phải.</li>
                 <li>Chọn <strong>&quot;Cài đặt ứng dụng&quot; (Install app)</strong> hoặc <strong>&quot;Thêm vào Màn hình chính&quot;</strong>.</li>
-                <li>Sau khi cài trên Android, Cụ có thể bấm <strong>Chia sẻ ảnh từ Zalo -&gt; chọn SafeAI</strong> để kiểm tra lừa đảo trực tiếp!</li>
+                <li>Sau khi cài trên Android, Ông/Bà có thể bấm <strong>Chia sẻ ảnh từ Zalo -&gt; chọn SafeAI</strong> để kiểm tra lừa đảo trực tiếp!</li>
               </ol>
             )}
 
